@@ -1,0 +1,39 @@
+# 依赖
+node_modules/
+
+# 构建产物与缓存
+web/dist/
+dist/
+.vite/
+*.tsbuildinfo
+.eslintcache
+
+# 运行时数据库（首次启动自动建库并写入种子数据）
+server/data/*.db
+server/data/*.db-*
+server/data/
+
+# 环境变量与凭证（绝不提交）
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+.npmrc
+
+# 测试与验收临时产物
+e2e/screenshots/
+e2e/run.log
+.playwright-mcp/
+playwright-report/
+test-results/
+coverage/
+
+# 日志与系统文件
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,16 @@
+{
+  "name": "industrial-ai-workbench",
+  "version": "1.0.0",
+  "private": true,
+  "description": "工业AI工作台（Industrial AI Workbench）— 任务单驱动的工业智能体工程化工作台",
+  "scripts": {
+    "server": "npm --prefix server run dev",
+    "web": "npm --prefix web run dev",
+    "test": "node --test tests/*.test.mjs",
+    "test:e2e": "node e2e/acceptance.mjs",
+    "build": "npm --prefix web run build"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  }
+}

@@ -1,0 +1,63 @@
+# ===== 依赖与虚拟环境 =====
+node_modules/
+**/node_modules/
+.venv/
+venv/
+env/
+
+# ===== 大型参考资料（第三方安装包 / 逆向提取物，不纳入源码仓库）=====
+reference/
+
+# ===== Python（scripts/）=====
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# ===== 构建产物与缓存 =====
+dist/
+web/dist/
+build/
+out/
+.vite/
+*.tsbuildinfo
+.eslintcache
+
+# ===== 运行时数据库与临时数据 =====
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+industrial-workbench/server/data/
+
+# ===== 环境变量与凭证（绝不提交）=====
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+.npmrc
+.npmrc.*
+
+# ===== 测试与验收临时产物 =====
+e2e/screenshots/
+e2e/run.log
+playwright-report/
+test-results/
+.playwright-mcp/
+coverage/
+
+# ===== 本地工具 / 编辑器 / 操作系统 =====
+.zhanlu/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+*.swp
+*.swo

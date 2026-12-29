@@ -1,0 +1,16 @@
+{
+  "name": "industrial-workbench-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "工业AI工作台 后端服务（任务单 / 知识 / 技能 / 连接 / 审批 / 治理 / 运营）",
+  "scripts": {
+    "dev": "node --watch src/index.js",
+    "start": "node src/index.js",
+    "test": "node --test ../tests/*.test.mjs"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2"
+  }
+}

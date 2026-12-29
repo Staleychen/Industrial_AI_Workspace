@@ -1,0 +1,56 @@
+/* 设计变量：沿用晓伴（xiaoban-client/apps/plugin-platform packages/runtime/src/theme/tokens.css）的配色语义，品牌主色 #2A80E9 */
+:root {
+  --navbar-height: 56px;
+  --radius: 6px;
+  --background: #f5f8fd;
+  --background-interactive: rgba(15, 23, 42, 0.06);
+  --foreground: #14233b;
+  --background-elevated: #ffffff;
+
+  --border: #e9edf4;
+  --border-emphasis: #aac6ec;
+  --input: #d1e2fb;
+  --ring: #2a80e9;
+
+  --muted: #e7f0ff;
+  --muted-foreground: #5c6370;
+  --tertiary-foreground: #8fa4c2;
+
+  --card: #ffffff;
+  --card-foreground: #14233b;
+  --popover: #ffffff;
+  --popover-foreground: #14233b;
+  --primary: #2a80e9;
+  --primary-foreground: #ffffff;
+  --secondary: #e7f0ff;
+  --secondary-foreground: #14233b;
+  --accent: #4d9cff;
+  --accent-foreground: #ffffff;
+  --destructive: #e45757;
+
+  --status-critical: #e45757;
+  --status-warning: #f3ad48;
+  --status-nominal: #3cad87;
+  --status-info: #2a80e9;
+
+  --sidebar: #f4f8ff;
+  --sidebar-foreground: #14233b;
+  --sidebar-primary: #2a80e9;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e7f0ff;
+  --sidebar-accent-foreground: #14233b;
+  --sidebar-border: #d1e2fb;
+  --sidebar-ring: #2a80e9;
+
+  --openwork-panel-bg: rgba(255, 255, 255, 0.92);
+  --openwork-panel-strong-bg: #ffffff;
+  --openwork-emphasis-bg: #eaf2fd;
+  --openwork-emphasis-color: #2a80e9;
+  --openwork-subtle-text: #7587a3;
+  --openwork-heading-color: #1a1d21;
+  --openwork-page-bg: #f5f8fd;
+
+  --color-text-1: #1a1d21;
+  --color-text-2: #5c6370;
+  --color-text-3: #8fa4c2;
+}
