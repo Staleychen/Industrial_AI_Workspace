@@ -1,5 +1,7 @@
-# 工业 AI 工作台 · 开发方案与交付说明
+# 数智江海·工业工作台（原名：工业 AI 工作台）· 开发方案与交付说明
 
+> 平台更名说明：原「工业 AI 工作台」更名为「数智江海·工业工作台」；本文档中历史规划与文档文件名保留原名。
+>
 > 基于《工业 AI 工作台》系列规划（三册 + 行业研究底稿）与“晓伴源码”平台骨架，完成 V1.0 全量开发交付。
 
 ## 1. 产品定位
@@ -18,6 +20,7 @@
 | 任务单优先 | `tasks` 表与任务单向导（对象/目标/约束/资源/责任与验收五字段组）；对话与任务单解耦，消息挂在任务单下 |
 | 先只读后写入 | 连接器标注 `accessLevel=read / write_suggest / write_controlled`；写动作只能生成审批单，审批后同步回执 |
 | 确定性优先 | `server/src/domain/*` 程序计算 KPI/SPC/异常检测/根因匹配；LLM 仅用于理解、编排与解释；输出均带证据与复核点 |
+| Codex 风格统一对话 | `/chat` AI 对话：自然语言意图路由到场景技能/查询/知识库，多轮上下文继承，复用任务单执行与审批闭环；`chat_sessions`/`chat_messages` 持久化并按用户隔离 |
 | 知识可运营 | 知识资产含 Owner、版本、生效/失效日期、适用范围、权限、条款级引用；过期知识自动标记降级 |
 | 复用优先 | 技能包（输入输出契约、验收规则、回滚、Owner、生命周期）、场景卡、连接器与评测集统一注册复用 |
 | 治理内建 | 所有写操作写入哈希链审计日志；RBAC 权限矩阵；按任务/模型核算成本与配额 |
@@ -66,6 +69,22 @@ industrial-workbench/
 
 ## 4. 启动方式
 
+### 4.1 一键启动器（推荐）
+
+`industrial-workbench/launcher/` 提供零依赖启动器（Node ≥ 22），自动检查环境、补装依赖、按需构建前端、后台托管单口服务并打开浏览器：
+
+```bash
+cd industrial-workbench
+./launcher/workbench-launcher.sh start            # 构建（如需）→ 启动 http://127.0.0.1:8787/ → 打开浏览器
+./launcher/workbench-launcher.sh status|stop|restart|open|logs|reset
+./launcher/workbench-launcher.sh start --dev      # 开发模式：Vite 5173 + 后端 8787
+./launcher/workbench-launcher.sh install-desktop  # 安装 Linux 桌面/应用菜单“数智江海·工业工作台”入口
+```
+
+详见 `industrial-workbench/launcher/README.md`；npm scripts 提供 `npm run launch` / `launch:dev` / `launch:status` / `launch:stop`。
+
+### 4.2 手动方式
+
 ```bash
 # 1) 后端
 cd industrial-workbench/server && npm install && npm run dev   # http://127.0.0.1:8787
@@ -77,7 +96,7 @@ cd industrial-workbench/web && npm install && npm run dev     # http://127.0.0.1
 cd industrial-workbench && node --test tests/*.test.mjs
 ```
 
-首次启动自动建表并写入种子数据（可删除 `server/data/workbench.db` 重置）。
+首次启动自动建表并写入种子数据（可删除 `server/data/workbench.db` 或执行 `workbench-launcher.sh reset` 重置）。
 
 ## 5. 与规划的对应清单
 

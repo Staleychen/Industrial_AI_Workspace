@@ -406,8 +406,8 @@ function scenarioShift(db, task) {
 function scenarioSafety(db, task) {
   const object = task.object || {}
   const isQuiz = /考核|题库|组卷|演练/.test(task.title + JSON.stringify(object))
-  const clauses = searchClauses(db, `${task.title} ${object['主题'] || ''} 高炉 煤气 受限空间 动火 检修 挂牌上锁`, { limit: 4, assetIds: ['KA-005', 'KA-006'] })
-  const citations = clauses.map((c) => ({ index: c.index, assetId: c.assetId, assetTitle: c.assetTitle, clause: c.clause, section: c.section, version: c.version, effectiveDate: c.effectiveDate, snippet: c.content }))
+  const clauses = searchClauses(db, `${object['问题'] || task.title} ${object['主题'] || ''} ${object['区域'] || ''}`, { limit: 4, assetIds: ['KA-005', 'KA-006'] })
+  const citations = clauses.map((c) => ({ index: c.index, assetId: c.assetId, assetTitle: c.assetTitle, clause: c.clause, section: c.section, version: c.version, effectiveDate: c.effectiveDate, snippet: c.content, content: c.content }))
 
   if (isQuiz) {
     const questions = rows(db, 'SELECT * FROM safety_questions').map((q) => ({ ...q, options: parseJson(q.options_json, []) }))
@@ -427,7 +427,7 @@ function scenarioSafety(db, task) {
     }
   }
 
-  const result = answerSafetyQuestion(task.title, citations)
+  const result = answerSafetyQuestion(object['问题'] || task.title, citations)
   const hazards = rows(db, 'SELECT * FROM safety_hazards').map((h) => ({ ...h }))
   const hazardSummary = analyzeHazards(hazards)
 
@@ -584,7 +584,7 @@ export async function runTask(db, taskId, { actor = null, userInput = null } = {
   // 可选：外部 OpenAI 兼容模型增强（未配置则本地模板）
   let llmNote = null
   if (result.llmPrompt) {
-    const enhanced = await tryLlmEnhance({ system: '你是工业AI工作台的解释层，只能基于给定事实表述，不得编造数字。', prompt: result.llmPrompt })
+    const enhanced = await tryLlmEnhance({ system: '你是数智江海·工业工作台的解释层，只能基于给定事实表述，不得编造数字。', prompt: result.llmPrompt })
     if (enhanced) llmNote = enhanced.trim()
   }
 

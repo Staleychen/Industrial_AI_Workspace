@@ -3,6 +3,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import crypto from 'node:crypto'
+import { AGENT_PROFILES } from './seed/agentProfiles.js'
+import { SUPER_ADMIN_USER, SUPER_ADMIN_PERMISSION } from './seed/base.js'
+
+export const PLATFORM_NAME = '数智江海·工业工作台'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 export const DEFAULT_DB_PATH = process.env.WB_DB || path.join(__dirname, '..', 'data', 'workbench.db')
@@ -38,7 +42,7 @@ CREATE TABLE IF NOT EXISTS sites (
 );
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY, name TEXT, role TEXT, role_name TEXT, title TEXT, dept TEXT, site_id TEXT,
-  color TEXT, permissions TEXT, description TEXT
+  color TEXT, permissions TEXT, description TEXT, status TEXT, created_at TEXT, updated_at TEXT
 );
 CREATE TABLE IF NOT EXISTS tasks (
   id TEXT PRIMARY KEY, code TEXT, title TEXT, scenario_key TEXT, user_id TEXT, role TEXT, site_id TEXT,
@@ -103,11 +107,14 @@ CREATE TABLE IF NOT EXISTS skills (
   id TEXT PRIMARY KEY, key TEXT, name TEXT, category TEXT, icon TEXT, description TEXT,
   version TEXT, owner TEXT, agent_level TEXT, lifecycle TEXT, applicable TEXT,
   inputs_json TEXT, outputs_json TEXT, data_sources_json TEXT, tools_json TEXT,
-  acceptance_json TEXT, rollback TEXT, stats_json TEXT, skill_md TEXT
+  acceptance_json TEXT, rollback TEXT, stats_json TEXT, skill_md TEXT,
+  status TEXT, source TEXT, tags_json TEXT, author_id TEXT, published_at TEXT, created_at TEXT, updated_at TEXT
 );
 CREATE TABLE IF NOT EXISTS agents (
   id TEXT PRIMARY KEY, code TEXT, name TEXT, level TEXT, scenario_key TEXT, model_code TEXT,
-  skills_json TEXT, description TEXT, status TEXT, metrics_json TEXT, workflow_json TEXT
+  skills_json TEXT, description TEXT, status TEXT, metrics_json TEXT, workflow_json TEXT,
+  tagline TEXT, avatar_color TEXT, system_prompt TEXT, opening_message TEXT, suggestions_json TEXT,
+  creator_id TEXT, creator_name TEXT, source TEXT, created_at TEXT, updated_at TEXT, published_at TEXT
 );
 CREATE TABLE IF NOT EXISTS connectors (
   id TEXT PRIMARY KEY, code TEXT, name TEXT, category TEXT, system TEXT, protocol TEXT,
@@ -184,10 +191,84 @@ CREATE TABLE IF NOT EXISTS sop_operations (
   id TEXT PRIMARY KEY, process TEXT, step_no INTEGER, title TEXT, params_json TEXT,
   cautions TEXT, version TEXT, equipment_code TEXT
 );
+CREATE TABLE IF NOT EXISTS chat_sessions (
+  id TEXT PRIMARY KEY, user_id TEXT, title TEXT, scenario_hint TEXT, agent_id TEXT, created_at TEXT, updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id TEXT PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, scenario_key TEXT,
+  task_id TEXT, approval_id TEXT, steps_json TEXT, citations_json TEXT, artifact_ids_json TEXT,
+  meta_json TEXT, created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS mock_resources (
+  id TEXT PRIMARY KEY, system_code TEXT, resource TEXT, record_key TEXT, data_json TEXT, updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_mock_resources ON mock_resources (system_code, resource, record_key);
+CREATE TABLE IF NOT EXISTS dispatch_runs (
+  id TEXT PRIMARY KEY, code TEXT, scenario_key TEXT, model_code TEXT, model_name TEXT, status TEXT,
+  title TEXT, question TEXT, steps_json TEXT, insights_json TEXT, summary TEXT, recommendations_json TEXT,
+  systems_json TEXT, artifact_ids_json TEXT, approval_id TEXT, metrics_json TEXT, created_by TEXT, created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS system_qa_runs (
+  id TEXT PRIMARY KEY, code TEXT, question TEXT, answer TEXT, provider TEXT, model TEXT,
+  routed_model_code TEXT, systems_json TEXT, trace_json TEXT, usage_json TEXT,
+  rounds INTEGER, duration_ms INTEGER, created_by TEXT, created_at TEXT
+);
 `
+
+function ensureColumn(db, table, column, definition) {
+  const exists = db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column)
+  if (!exists) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+}
 
 export function migrate(db) {
   db.exec(SCHEMA)
+  // 增量迁移：技能上架/来源、智能体创建、会话绑定智能体
+  for (const [col, def] of [
+    ['status', 'TEXT'], ['source', 'TEXT'], ['tags_json', 'TEXT'], ['author_id', 'TEXT'], ['published_at', 'TEXT'], ['created_at', 'TEXT'], ['updated_at', 'TEXT']
+  ]) ensureColumn(db, 'skills', col, def)
+  for (const [col, def] of [
+    ['tagline', 'TEXT'], ['avatar_color', 'TEXT'], ['system_prompt', 'TEXT'], ['opening_message', 'TEXT'], ['suggestions_json', 'TEXT'],
+    ['creator_id', 'TEXT'], ['creator_name', 'TEXT'], ['source', 'TEXT'], ['created_at', 'TEXT'], ['updated_at', 'TEXT'], ['published_at', 'TEXT']
+  ]) ensureColumn(db, 'agents', col, def)
+  ensureColumn(db, 'chat_sessions', 'agent_id', 'TEXT')
+  for (const [col, def] of [['status', 'TEXT'], ['created_at', 'TEXT'], ['updated_at', 'TEXT']]) ensureColumn(db, 'users', col, def)
+  db.exec("UPDATE skills SET status = CASE WHEN lifecycle = '已发布' THEN '已上架' ELSE '未上架' END WHERE status IS NULL OR status = ''")
+  db.exec("UPDATE skills SET source = '内置' WHERE source IS NULL OR source = ''")
+  // 为既有数据库中的内置智能体补齐对话人设（不改动用户已配置的字段）
+  const seedTs = '2026-12-28T00:00:00.000Z'
+  const profileStmt = db.prepare(
+    `UPDATE agents SET tagline = COALESCE(tagline, ?), avatar_color = COALESCE(avatar_color, ?), system_prompt = COALESCE(system_prompt, ?),
+      opening_message = COALESCE(opening_message, ?), suggestions_json = COALESCE(suggestions_json, ?), source = COALESCE(source, ?),
+      creator_id = COALESCE(creator_id, ?), creator_name = COALESCE(creator_name, ?), created_at = COALESCE(created_at, ?),
+      updated_at = COALESCE(updated_at, ?), published_at = COALESCE(published_at, ?) WHERE id = ?`
+  )
+  for (const [id, p] of Object.entries(AGENT_PROFILES)) {
+    profileStmt.run(p.tagline, p.avatar_color, p.system_prompt, p.opening_message, JSON.stringify(p.suggestions), '内置', 'u_itot', PLATFORM_NAME, seedTs, seedTs, seedTs, id)
+  }
+  // 既有数据库：账号状态列回填、确保存在超级管理员账号与权限项（新建数据库由 seedAll 写入，跳过此处）
+  const userCount = db.prepare('SELECT COUNT(*) AS c FROM users').get().c
+  if (userCount > 0) {
+    db.prepare("UPDATE users SET status = '启用' WHERE status IS NULL OR status = ''").run()
+    db.prepare('UPDATE users SET created_at = COALESCE(created_at, ?), updated_at = COALESCE(updated_at, ?) WHERE created_at IS NULL OR updated_at IS NULL').run(seedTs, seedTs)
+    const existingAdmin = db.prepare('SELECT id FROM users WHERE id = ?').get(SUPER_ADMIN_USER.id)
+    if (!existingAdmin) {
+      db.prepare(
+        `INSERT INTO users (id, name, role, role_name, title, dept, site_id, color, permissions, description, status, created_at, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      ).run(
+        SUPER_ADMIN_USER.id, SUPER_ADMIN_USER.name, SUPER_ADMIN_USER.role, SUPER_ADMIN_USER.role_name, SUPER_ADMIN_USER.title, SUPER_ADMIN_USER.dept,
+        SUPER_ADMIN_USER.site_id, SUPER_ADMIN_USER.color, JSON.stringify(SUPER_ADMIN_USER.permissions), SUPER_ADMIN_USER.description, '启用', seedTs, seedTs
+      )
+    }
+    const permExists = db.prepare('SELECT id FROM permissions WHERE id = ?').get(SUPER_ADMIN_PERMISSION.id)
+    if (!permExists && db.prepare('SELECT COUNT(*) AS c FROM permissions').get().c > 0) {
+      db.prepare('INSERT INTO permissions (id, role, module, actions_json, scope, note) VALUES (?,?,?,?,?,?)').run(
+        SUPER_ADMIN_PERMISSION.id, SUPER_ADMIN_PERMISSION.role, SUPER_ADMIN_PERMISSION.module, JSON.stringify(SUPER_ADMIN_PERMISSION.actions_json), SUPER_ADMIN_PERMISSION.scope, SUPER_ADMIN_PERMISSION.note
+      )
+    }
+  }
+  // 历史数据中的旧平台名称（内置智能体创建者）统一为更名后的平台名
+  db.prepare("UPDATE agents SET creator_name = ? WHERE source = '内置' AND (creator_name IS NULL OR creator_name IN ('工业 AI 工作台', '工业AI工作台'))").run(PLATFORM_NAME)
 }
 
 export function openDb(dbPath = DEFAULT_DB_PATH) {

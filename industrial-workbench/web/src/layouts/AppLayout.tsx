@@ -14,29 +14,35 @@ import {
   FundProjectionScreenOutlined,
   NodeIndexOutlined,
   PlusOutlined,
+  MessageOutlined,
   RobotOutlined,
   SettingOutlined,
   SwapOutlined,
   LogoutOutlined,
   ThunderboltOutlined,
-  ApartmentOutlined
+  ApartmentOutlined,
+  DatabaseOutlined,
+  TeamOutlined
 } from '@ant-design/icons'
 import { api, setStoredUserId } from '../api/client'
 import { useAppDispatch, useAppSelector, setUser, setBootstrap } from '../store'
 
 const NAV = [
   { key: '/', label: '工作台', icon: <DashboardOutlined /> },
+  { key: '/chat', label: 'AI 对话', icon: <MessageOutlined /> },
   { key: '/tasks', label: '任务与对话', icon: <ThunderboltOutlined /> },
   { key: '/apps', label: '应用中心', icon: <AppstoreOutlined /> },
   { key: '/knowledge', label: '知识与数据', icon: <BookOutlined /> },
   { key: '/skills', label: '技能中心', icon: <NodeIndexOutlined /> },
   { key: '/agents', label: '智能体', icon: <RobotOutlined /> },
   { key: '/connections', label: '连接与模型', icon: <ClusterOutlined /> },
+  { key: '/systems', label: '企业系统', icon: <DatabaseOutlined /> },
   { key: '/artifacts', label: '交付中心', icon: <FileDoneOutlined /> },
   { key: '/approvals', label: '审批中心', icon: <CheckSquareOutlined /> },
   { key: '/operations', label: '运营看板', icon: <FundProjectionScreenOutlined /> },
   { key: '/governance', label: '治理与审计', icon: <AuditOutlined /> },
   { key: '/scenarios', label: '场景工厂', icon: <ApartmentOutlined /> },
+  { key: '/accounts', label: '账号管理', icon: <TeamOutlined />, adminOnly: true },
   { key: '/settings', label: '设置', icon: <SettingOutlined /> }
 ]
 
@@ -49,6 +55,7 @@ export default function AppLayout() {
   const refreshTick = useAppSelector((s) => s.session.refreshTick)
   const [siteId, setSiteId] = useState('site-1')
   const [counts, setCounts] = useState<any>(bootstrap?.counts || {})
+  const visibleNav = (NAV as any[]).filter((n) => !n.adminOnly || user?.role === 'admin')
 
   useEffect(() => {
     api
@@ -111,9 +118,9 @@ export default function AppLayout() {
     <div className="wb-app-shell">
       <header className="wb-topbar">
         <div className="wb-brand wb-clickable" onClick={() => navigate('/')}>
-          <div className="wb-brand-logo">工</div>
+          <div className="wb-brand-logo">数</div>
           <div>
-            <div className="wb-brand-name">工业 AI 工作台</div>
+            <div className="wb-brand-name">数智江海·工业工作台</div>
             <div className="wb-brand-sub">任务单驱动 · 1+1+5+N</div>
           </div>
         </div>
@@ -131,6 +138,11 @@ export default function AppLayout() {
               .filter((s: any) => s.type !== '产线')
               .map((s: any) => ({ label: s.name, value: s.id }))}
           />
+          <Tooltip title="像 Codex 一样对话：自动识别场景、创建任务单、执行并给出带证据的结论">
+            <Button size="small" type="primary" ghost icon={<MessageOutlined />} onClick={() => navigate('/chat')}>
+              AI 对话
+            </Button>
+          </Tooltip>
           <Tooltip title="创建任务单：对象 / 目标 / 约束 / 资源 / 责任与验收">
             <Button type="primary" size="small" icon={<PlusOutlined />} onClick={() => navigate('/tasks/new')}>
               新建任务单
@@ -161,7 +173,7 @@ export default function AppLayout() {
             selectedKeys={[selectedKey]}
             style={{ background: 'transparent', borderInlineEnd: 'none' }}
             onClick={({ key }) => navigate(key)}
-            items={NAV.map((n) => ({ key: n.key, icon: n.icon, label: n.label }))}
+            items={visibleNav.map((n) => ({ key: n.key, icon: n.icon, label: n.label }))}
           />
           <div style={{ marginTop: 16, padding: '10px 10px 4px', borderTop: '1px solid var(--sidebar-border)' }}>
             <div className="wb-subtle" style={{ lineHeight: 1.7 }}>

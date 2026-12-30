@@ -31,7 +31,7 @@ export default function SettingsPage() {
     load()
   }, [])
 
-  const canEdit = user?.role === 'itot'
+  const canEdit = ['itot', 'admin'].includes(user?.role || '')
   const save = async (key: string) => {
     setSaving(key)
     try {
@@ -65,7 +65,7 @@ export default function SettingsPage() {
         <div className="wb-card">
           <div className="wb-card-title">租户与部署</div>
           <KeyValue label="租户" value={tenant.name} />
-          <KeyValue label="版本" value="工业 AI 工作台 V1.0.0（基于晓伴工作台骨架）" />
+          <KeyValue label="版本" value="数智江海·工业工作台 V1.0.0（基于晓伴工作台骨架）" />
           <KeyValue
             label="部署模式"
             value={
@@ -110,8 +110,8 @@ export default function SettingsPage() {
         </div>
 
         <div className="wb-card">
-          <div className="wb-card-title">平台参数（仅 IT/OT 与数据团队可修改）</div>
-          {!canEdit ? <Alert type="info" showIcon style={{ marginBottom: 10 }} message={<span style={{ fontSize: 12.5 }}>当前身份为 {user?.roleName}，参数为只读。切换为“周启航（IT/OT）”可编辑。</span>} /> : null}
+          <div className="wb-card-title">平台参数（IT/OT 与数据团队、超级管理员可修改）</div>
+          {!canEdit ? <Alert type="info" showIcon style={{ marginBottom: 10 }} message={<span style={{ fontSize: 12.5 }}>当前身份为 {user?.roleName}，参数为只读。切换为“周启航（IT/OT）”或“超级管理员”可编辑。</span>} /> : null}
           {settings.map((s) => (
             <div key={s.key} style={{ marginBottom: 10 }}>
               <div className="wb-flex-between">
@@ -146,7 +146,7 @@ export default function SettingsPage() {
           />
         </div>
         <div className="wb-card">
-          <div className="wb-card-title">用户与角色（七类核心用户）</div>
+          <div className="wb-card-title">用户与角色（七类核心用户 + 超级管理员）</div>
           <Table
             size="small"
             pagination={false}

@@ -11,7 +11,23 @@ function inline(s: string): string {
   return out
 }
 
-// 轻量 Markdown 渲染（标题/加粗/行内代码/有序与无序列表/换行），所有内容先转义
+function tableCells(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((c) => c.trim())
+}
+
+function isTableSeparator(line: string): boolean {
+  const s = line.trim()
+  if (!s.includes('-')) return false
+  if (!/^[\s|:-]+$/.test(s)) return false
+  return /-/.test(s)
+}
+
+// 轻量 Markdown 渲染（标题/加粗/行内代码/有序与无序列表/表格/分隔线/换行），所有内容先转义
 export function renderMarkdown(md: string): string {
   const lines = String(md || '').split('\n')
   let html = ''
@@ -27,17 +43,43 @@ export function renderMarkdown(md: string): string {
       inOl = false
     }
   }
-  for (const raw of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i]
     const line = raw.replace(/\s+$/, '')
     if (!line.trim()) {
       closeLists()
       html += '<div style="height:6px"></div>'
       continue
     }
-    const h4 = line.match(/^#{3,4}\s+(.*)$/)
-    if (h4) {
+    // 水平分隔线 --- / *** / ___
+    if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
       closeLists()
-      html += `<h4>${inline(h4[1])}</h4>`
+      html += '<hr />'
+      continue
+    }
+    // Markdown 表格：表头行 + 分隔行 + 数据行
+    if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+      closeLists()
+      const headers = tableCells(line)
+      const rows: string[][] = []
+      let j = i + 2
+      while (j < lines.length && /^\s*\|.*\|\s*$/.test(lines[j].trim())) {
+        rows.push(tableCells(lines[j]))
+        j++
+      }
+      html += '<table><thead><tr>' + headers.map((h) => `<th>${inline(h)}</th>`).join('') + '</tr></thead><tbody>'
+      html += rows
+        .map((cells) => '<tr>' + headers.map((_, idx) => `<td>${inline(cells[idx] || '')}</td>`).join('') + '</tr>')
+        .join('')
+      html += '</tbody></table>'
+      i = j - 1
+      continue
+    }
+    const heading = line.match(/^(#{1,6})\s+(.*)$/)
+    if (heading) {
+      closeLists()
+      const level = heading[1].length <= 1 ? 3 : 4
+      html += `<h${level}>${inline(heading[2])}</h${level}>`
       continue
     }
     const ul = line.match(/^\s*[-*]\s+(.*)$/)

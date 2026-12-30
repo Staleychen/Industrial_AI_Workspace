@@ -8,7 +8,7 @@ import { RiskTag, StatusTag, formatDateTime, renderValue } from './common'
 
 export function canApprove(approval: any, user: any): boolean {
   if (!user) return false
-  if (['manager', 'itot'].includes(user.role)) return true
+  if (['manager', 'itot', 'admin'].includes(user.role)) return true
   const role = approval.approverRole
   if (user.role === role) return true
   if (role === 'equipment' && user.role === 'equipment') return true

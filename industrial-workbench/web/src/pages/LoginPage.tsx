@@ -36,10 +36,10 @@ export default function LoginPage() {
       <div style={{ maxWidth: 1120, margin: '0 auto' }}>
         <div className="wb-flex" style={{ gap: 12, marginBottom: 18 }}>
           <div className="wb-brand-logo" style={{ width: 44, height: 44, fontSize: 22, borderRadius: 10 }}>
-            工
+            数
           </div>
           <div>
-            <div style={{ fontSize: 24, fontWeight: 750, color: 'var(--openwork-heading-color)' }}>工业 AI 工作台</div>
+            <div style={{ fontSize: 24, fontWeight: 750, color: 'var(--openwork-heading-color)' }}>数智江海·工业工作台</div>
             <div className="wb-muted">让每一位员工都有一个懂现场的 AI 助手；让每一次任务都留下可复用的组织资产。</div>
           </div>
         </div>
@@ -49,7 +49,7 @@ export default function LoginPage() {
             <div>
               <h3 style={{ margin: 0 }}>选择岗位身份进入工作台</h3>
               <div className="wb-muted" style={{ marginTop: 4 }}>
-                工作台按“我的岗位、我的任务、我的待办”组织入口；审批与写操作按角色权限隔离。演示环境免密选择身份。
+                工作台按“我的岗位、我的任务、我的待办”组织入口；审批与写操作按角色权限隔离。支持七类核心用户与超级管理员账号；演示环境免密选择身份。
               </div>
             </div>
             {currentUser ? (

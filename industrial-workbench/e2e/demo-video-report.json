@@ -1,0 +1,60 @@
+{
+  "time": "2026-12-29T06:08:46.725Z",
+  "dry": false,
+  "base": "http://127.0.0.1:8787",
+  "chapters": [
+    {
+      "name": "02 · AI 对话 · Codex 风格",
+      "seconds": 64.9
+    },
+    {
+      "name": "03 · 任务与对话中心 · 受控审批闭环",
+      "seconds": 49.6
+    },
+    {
+      "name": "04 · 应用中心 · 8 个工业场景",
+      "seconds": 123.5
+    },
+    {
+      "name": "05 · 可信底座 · 知识与数据 / 技能 / 智能体",
+      "seconds": 45.5
+    },
+    {
+      "name": "06 · 连接与模型 · 交付中心",
+      "seconds": 34.4
+    },
+    {
+      "name": "07 · 运营看板 · 治理与审计",
+      "seconds": 31.2
+    },
+    {
+      "name": "08 · 场景工厂 · 设置",
+      "seconds": 28.9
+    }
+  ],
+  "warnings": [],
+  "consoleErrors": [],
+  "output": {
+    "mp4Path": "/media/user/0f2f3514-6cac-4997-99d2-eaa4e4aa8678/工业ai工作台/demo/工业AI工作台-功能演示-1080P.mp4",
+    "mp4SizeMB": 46.37,
+    "rawPath": "/tmp/zhanlu/demo-raw/page@359baeca8979cec620b58e148f5955cb.webm",
+    "rawSizeMB": 101.56,
+    "mediaInfo": {
+      "programs": [],
+      "streams": [
+        {
+          "codec_name": "h264",
+          "width": 1920,
+          "height": 1080,
+          "r_frame_rate": "25/1",
+          "duration": "411.720000"
+        }
+      ],
+      "format": {
+        "duration": "411.720000",
+        "size": "48619514"
+      }
+    },
+    "ffmpegExit": 0
+  }
+}

@@ -6,6 +6,7 @@ import {
   materialKits, workOrders, scenarios, scenarioPackages, gates, evaluations
 } from './business.js'
 import { skills, agents } from './skills.js'
+import { AGENT_PROFILES } from './agentProfiles.js'
 import { appendAudit } from '../services/audit.js'
 
 function normalizeRow(obj) {
@@ -381,6 +382,8 @@ export function seedAll(db) {
   insertMany(db, 'sites', sites)
   insertMany(db, 'users', users)
   insertMany(db, 'permissions', permissions)
+  db.prepare("UPDATE users SET status = '启用' WHERE status IS NULL OR status = ''").run()
+  db.prepare("UPDATE users SET created_at = COALESCE(created_at, '2026-12-28T00:00:00.000Z'), updated_at = COALESCE(updated_at, '2026-12-28T00:00:00.000Z')").run()
   insertMany(db, 'equipment', equipment)
   insertMany(db, 'sensors', sensors)
   insertMany(db, 'alarms', alarms)
@@ -409,6 +412,18 @@ export function seedAll(db) {
   insertMany(db, 'evaluations', evaluations)
   insertMany(db, 'skills', skills)
   insertMany(db, 'agents', agents)
+  const seedTs = '2026-12-28T00:00:00.000Z'
+  db.prepare(
+    "UPDATE skills SET status = '已上架', lifecycle = COALESCE(lifecycle, '已发布'), source = '内置', published_at = COALESCE(published_at, ?), created_at = COALESCE(created_at, ?), updated_at = COALESCE(updated_at, ?) WHERE status IS NULL OR status = ''"
+  ).run(seedTs, seedTs, seedTs)
+  const agentProfileStmt = db.prepare(
+    'UPDATE agents SET tagline = ?, avatar_color = ?, system_prompt = ?, opening_message = ?, suggestions_json = ?, source = ?, creator_id = ?, creator_name = ?, created_at = COALESCE(created_at, ?), updated_at = COALESCE(updated_at, ?), published_at = COALESCE(published_at, ?) WHERE id = ?'
+  )
+  for (const a of agents) {
+    const p = AGENT_PROFILES[a.id]
+    if (!p) continue
+    agentProfileStmt.run(p.tagline, p.avatar_color, p.system_prompt, p.opening_message, JSON.stringify(p.suggestions), '内置', 'u_itot', '数智江海·工业工作台', seedTs, seedTs, seedTs, a.id)
+  }
 
   insertMany(db, 'tasks', seedTasks)
   insertMany(db, 'task_messages', seedMessages)

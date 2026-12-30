@@ -2,22 +2,13 @@ import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, Drawer, Input, Select, Tag } from 'antd'
 import { message } from '../utils/feedback'
-import { ReloadOutlined, ExperimentOutlined, PlayCircleOutlined } from '@ant-design/icons'
+import { ReloadOutlined, ExperimentOutlined, PlayCircleOutlined, RobotOutlined, UploadOutlined, DownloadOutlined, CloudUploadOutlined, CloudDownloadOutlined } from '@ant-design/icons'
 import { api } from '../api/client'
 import { useLoader } from '../api/hooks'
 import { PageHeader, Loading, ErrorBox, StatCard, LevelTag, StatusTag, fmtPct, renderValue, EmptyHint } from '../components/common'
 import MarkdownView from '../components/MarkdownView'
-
-const SCENARIO_BY_SKILL: Record<string, string> = {
-  skill_equipment_diag: 'equipment',
-  skill_quality_8d: 'quality',
-  skill_sop: 'sop',
-  skill_shift: 'shift',
-  skill_safety: 'safety',
-  skill_energy: 'energy',
-  skill_kitting: 'kitting',
-  skill_design: 'design'
-}
+import SkillCreateDrawer from '../components/SkillCreateDrawer'
+import SkillImportModal from '../components/SkillImportModal'
 
 const SKILL_TO_SCENARIO: Record<string, string> = {
   'equipment-diagnosis': 'equipment',
@@ -30,21 +21,38 @@ const SKILL_TO_SCENARIO: Record<string, string> = {
   'design-assist': 'design'
 }
 
+const SHELF_COLOR: Record<string, string> = { 已上架: 'green', 未上架: 'orange', 已下架: 'default' }
+const SOURCE_COLOR: Record<string, string> = { 内置: 'default', 对话创建: 'purple', 导入: 'cyan' }
+
 export default function SkillsPage() {
   const navigate = useNavigate()
   const { data, loading, error, reload } = useLoader('/skills')
   const [category, setCategory] = useState('')
   const [lifecycle, setLifecycle] = useState('')
+  const [shelf, setShelf] = useState('')
   const [q, setQ] = useState('')
   const [detail, setDetail] = useState<any>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [evaluating, setEvaluating] = useState(false)
+  const [createOpen, setCreateOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
+  const [actioning, setActioning] = useState('')
 
-  const skills: any[] = (data?.skills || []).filter(
-    (s: any) => (!category || s.category === category) && (!lifecycle || s.lifecycle === lifecycle) && (!q || `${s.name} ${s.description} ${s.key}`.toLowerCase().includes(q.toLowerCase()))
+  const allSkills: any[] = data?.skills || []
+  const skills: any[] = allSkills.filter(
+    (s: any) =>
+      (!category || s.category === category) &&
+      (!lifecycle || s.lifecycle === lifecycle) &&
+      (!shelf || s.status === shelf) &&
+      (!q || `${s.name} ${s.description} ${s.key} ${(s.tags || []).join(' ')}`.toLowerCase().includes(q.toLowerCase()))
   )
-  const categories = [...new Set((data?.skills || []).map((s: any) => s.category))]
-  const lifecycles = [...new Set((data?.skills || []).map((s: any) => s.lifecycle))]
+  const categories = [...new Set(allSkills.map((s: any) => s.category))]
+  const lifecycles = [...new Set(allSkills.map((s: any) => s.lifecycle))]
+  const shelfCounts = {
+    已上架: allSkills.filter((s: any) => s.status === '已上架').length,
+    未上架: allSkills.filter((s: any) => s.status === '未上架').length,
+    已下架: allSkills.filter((s: any) => s.status === '已下架').length
+  }
 
   const openDetail = async (s: any) => {
     setDrawerOpen(true)
@@ -56,14 +64,22 @@ export default function SkillsPage() {
     }
   }
 
+  const refreshDetail = async (id: string) => {
+    try {
+      const res = await api.get(`/skills/${id}`)
+      setDetail(res)
+    } catch {
+      // ignore
+    }
+  }
+
   const evaluate = async () => {
     if (!detail?.skill) return
     setEvaluating(true)
     try {
       const res = await api.post(`/skills/${detail.skill.id}/evaluate`, {})
       message.success(res.reused ? '已加载最新评测结果' : '已生成新的评测结果')
-      const refreshed = await api.get(`/skills/${detail.skill.id}`)
-      setDetail(refreshed)
+      await refreshDetail(detail.skill.id)
       reload()
     } catch (e: any) {
       message.error(e.message || '评测失败')
@@ -72,34 +88,83 @@ export default function SkillsPage() {
     }
   }
 
+  const setShelfStatus = async (skill: any, publish: boolean) => {
+    if (!skill?.id) return
+    setActioning(skill.id)
+    try {
+      const res = await api.post(`/skills/${skill.id}/${publish ? 'publish' : 'unpublish'}`, {})
+      message.success(publish ? `技能「${skill.name}」已上架` : `技能「${skill.name}」已下架`)
+      reload()
+      if (drawerOpen && detail?.skill?.id === skill.id) await refreshDetail(skill.id)
+      return res.skill
+    } catch (e: any) {
+      message.error(e?.message || '操作失败')
+    } finally {
+      setActioning('')
+    }
+  }
+
+  const downloadSkillMd = (skill: any) => {
+    const content = skill?.skillMd || `# ${skill?.name || 'SKILL'}\n\n${skill?.description || ''}\n`
+    const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${skill?.key || skill?.id || 'SKILL'}.SKILL.md`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+  }
+
   if (loading && !data) return <Loading />
 
   return (
     <div className="page-wrap">
       <PageHeader
         title="技能中心"
-        description="技能包是工业工作台的核心资产：不是一段提示词，而是可测试、可审计、可迁移的“数字作业包”——适用条件、输入输出契约、数据源、工具/脚本、验收规则、回滚方案、所有者与版本。"
+        description="技能包是工业工作台的核心资产：不是一段提示词，而是可测试、可审计、可迁移的“数字作业包”——适用条件、输入输出契约、数据源、工具/脚本、验收规则、回滚方案、所有者与版本。支持对话创建、导入 SKILL.md、上架/下架到技能中心（参考晓伴技能包创建、导入与上架流程）。"
         extra={
-          <Button icon={<ReloadOutlined />} onClick={reload}>
-            刷新
-          </Button>
+          <div className="wb-flex" style={{ flexWrap: 'wrap' }}>
+            <Button icon={<UploadOutlined />} onClick={() => setImportOpen(true)}>
+              导入 Skill
+            </Button>
+            <Button type="primary" icon={<RobotOutlined />} onClick={() => setCreateOpen(true)}>
+              对话创建技能
+            </Button>
+            <Button icon={<ReloadOutlined />} onClick={reload}>
+              刷新
+            </Button>
+          </div>
         }
       />
 
       {error ? <ErrorBox message={error} onRetry={reload} /> : null}
 
       <div className="wb-grid wb-grid-4" style={{ marginBottom: 16 }}>
-        <StatCard title="技能包" value={(data?.skills || []).length} suffix="个" hint="已发布 / 试运行 / 草稿" />
-        <StatCard title="已发布" value={(data?.skills || []).filter((s: any) => s.lifecycle === '已发布').length} suffix="个" color="#3CAD87" />
-        <StatCard title="累计运行" value={(data?.skills || []).reduce((sum: number, s: any) => sum + (s.stats?.runs || 0), 0)} suffix="次" color="#2A80E9" />
-        <StatCard title="平均采纳率" value={fmtPct((data?.skills || []).reduce((sum: number, s: any, _i: number, arr: any[]) => sum + (s.stats?.acceptanceRate || 0), 0) / Math.max(1, (data?.skills || []).length), 0)} color="#7C5CFC" />
+        <StatCard title="技能包" value={allSkills.length} suffix="个" hint={`内置 / 对话创建 / 导入；未上架 ${shelfCounts.未上架} · 已下架 ${shelfCounts.已下架}`} />
+        <StatCard title="已上架" value={shelfCounts.已上架} suffix="个" color="#3CAD87" hint="上架后在技能中心与智能体创建中可用" />
+        <StatCard title="累计运行" value={allSkills.reduce((sum: number, s: any) => sum + (s.stats?.runs || 0), 0)} suffix="次" color="#2A80E9" />
+        <StatCard title="平均采纳率" value={fmtPct(allSkills.reduce((sum: number, s: any) => sum + (s.stats?.acceptanceRate || 0), 0) / Math.max(1, allSkills.length), 0)} color="#7C5CFC" />
       </div>
 
       <div className="wb-card" style={{ marginBottom: 16, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', padding: '12px 14px' }}>
         <Select style={{ width: 140 }} value={category || undefined} allowClear placeholder="全部分类" onChange={(v) => setCategory(v || '')} options={categories.map((c: any) => ({ value: c, label: c }))} />
-        <Select style={{ width: 140 }} value={lifecycle || undefined} allowClear placeholder="全部生命周期" onChange={(v) => setLifecycle(v || '')} options={lifecycles.map((c: any) => ({ value: c, label: c }))} />
-        <Input.Search allowClear placeholder="搜索技能名称 / 描述" style={{ width: 240 }} onSearch={(v) => setQ(v)} />
-        <span className="wb-subtle">生命周期：草稿 → 测试（golden set）→ 评审（业务/数据/安全/OT）→ 发布（版本/灰度/回滚）→ 运营（使用数据/错误标签/复审）</span>
+        <Select style={{ width: 150 }} value={lifecycle || undefined} allowClear placeholder="全部生命周期" onChange={(v) => setLifecycle(v || '')} options={lifecycles.map((c: any) => ({ value: c, label: c }))} />
+        <Select
+          style={{ width: 140 }}
+          value={shelf || undefined}
+          allowClear
+          placeholder="全部上架状态"
+          onChange={(v) => setShelf(v || '')}
+          options={[
+            { value: '已上架', label: `已上架（${shelfCounts.已上架}）` },
+            { value: '未上架', label: `未上架（${shelfCounts.未上架}）` },
+            { value: '已下架', label: `已下架（${shelfCounts.已下架}）` }
+          ]}
+        />
+        <Input.Search allowClear placeholder="搜索技能名称 / 描述" style={{ width: 220 }} onSearch={(v) => setQ(v)} />
+        <span className="wb-subtle">生命周期：草稿 → 测试（golden set）→ 评审（业务/数据/安全/OT）→ 发布（版本/灰度/回滚）→ 运营；上架状态：未上架 → 已上架 / 已下架</span>
       </div>
 
       {skills.length ? (
@@ -112,11 +177,12 @@ export default function SkillsPage() {
                     {s.name} <span className="wb-subtle" style={{ fontWeight: 400 }}>{s.version}</span>
                   </div>
                   <div className="wb-subtle" style={{ marginTop: 2 }}>
-                    {s.key} · {s.category} · Owner {s.owner}
+                    {s.key} · {s.category} · Owner {s.owner} · 来源 {s.source || '内置'}
                   </div>
                 </div>
-                <div className="wb-flex" style={{ flexShrink: 0 }}>
+                <div className="wb-flex" style={{ flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                   <LevelTag level={s.agentLevel} />
+                  <Tag color={SHELF_COLOR[s.status] || 'default'} style={{ marginInlineEnd: 0 }}>{s.status || '未上架'}</Tag>
                   <StatusTag status={s.lifecycle} />
                 </div>
               </div>
@@ -144,7 +210,24 @@ export default function SkillsPage() {
                 <Tag>输出 {s.outputs?.length || 0}</Tag>
                 <Tag>工具 {s.tools?.length || 0}</Tag>
                 <Tag>验收 {s.acceptance?.length || 0}</Tag>
+                <Tag color={SOURCE_COLOR[s.source] || 'default'}>来源：{s.source || '内置'}</Tag>
                 {s.evaluation ? <Tag color="green">评测 {s.evaluation.status}</Tag> : <Tag color="default">未评测</Tag>}
+              </div>
+              <div className="wb-flex-between" style={{ marginTop: 10, paddingTop: 8, borderTop: '1px dashed var(--border)' }}>
+                <span className="wb-subtle">
+                  {s.status === '已上架' ? '已上架：可在智能体创建时关联，或点击卡片查看 SKILL.md' : '未上架：点击「上架」后进入已上架技能清单'}
+                </span>
+                <div className="wb-flex">
+                  {s.status === '已上架' ? (
+                    <Button size="small" loading={actioning === s.id} icon={<CloudDownloadOutlined />} onClick={(e) => { e.stopPropagation(); setShelfStatus(s, false) }}>
+                      下架
+                    </Button>
+                  ) : (
+                    <Button size="small" type="primary" loading={actioning === s.id} icon={<CloudUploadOutlined />} onClick={(e) => { e.stopPropagation(); setShelfStatus(s, true) }}>
+                      上架
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
           ))}
@@ -162,10 +245,14 @@ export default function SkillsPage() {
         title={detail?.skill ? `${detail.skill.name}（${detail.skill.version}）` : '技能详情'}
         extra={
           detail?.skill ? (
-            <div className="wb-flex">
-              <Button icon={<ExperimentOutlined />} loading={evaluating} onClick={evaluate}>
-                运行评测
-              </Button>
+            <div className="wb-flex" style={{ flexWrap: 'wrap' }}>
+              <Button icon={<DownloadOutlined />} onClick={() => downloadSkillMd(detail.skill)}>导出 SKILL.md</Button>
+              {detail.skill.status === '已上架' ? (
+                <Button icon={<CloudDownloadOutlined />} loading={actioning === detail.skill.id} onClick={() => setShelfStatus(detail.skill, false)}>下架</Button>
+              ) : (
+                <Button type="primary" icon={<CloudUploadOutlined />} loading={actioning === detail.skill.id} onClick={() => setShelfStatus(detail.skill, true)}>上架</Button>
+              )}
+              <Button icon={<ExperimentOutlined />} loading={evaluating} onClick={evaluate}>运行评测</Button>
               <Button
                 type="primary"
                 icon={<PlayCircleOutlined />}
@@ -188,9 +275,12 @@ export default function SkillsPage() {
             <div className="wb-flex" style={{ flexWrap: 'wrap' }}>
               <LevelTag level={detail.skill.agentLevel} />
               <StatusTag status={detail.skill.lifecycle} />
+              <Tag color={SHELF_COLOR[detail.skill.status] || 'default'} style={{ marginInlineEnd: 0 }}>{detail.skill.status || '未上架'}</Tag>
+              <Tag color={SOURCE_COLOR[detail.skill.source] || 'default'}>来源：{detail.skill.source || '内置'}</Tag>
               <Tag>{detail.skill.category}</Tag>
               <Tag>Owner: {detail.skill.owner}</Tag>
               <Tag>版本 {detail.skill.version}</Tag>
+              {detail.skill.publishedAt ? <Tag>上架时间 {String(detail.skill.publishedAt).slice(0, 10)}</Tag> : null}
             </div>
             <div className="wb-muted">{detail.skill.description}</div>
             <div className="wb-card" style={{ padding: 12 }}>
@@ -284,6 +374,9 @@ export default function SkillsPage() {
           </div>
         )}
       </Drawer>
+
+      <SkillCreateDrawer open={createOpen} onClose={() => setCreateOpen(false)} onCreated={() => reload()} />
+      <SkillImportModal open={importOpen} onClose={() => setImportOpen(false)} onImported={() => reload()} />
     </div>
   )
 }

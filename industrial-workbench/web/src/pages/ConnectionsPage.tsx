@@ -1,10 +1,13 @@
 import React, { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Alert, Button, Modal, Progress, Select, Table, Tabs, Tag } from 'antd'
 import { message } from '../utils/feedback'
-import { ApiOutlined, ReloadOutlined, SafetyOutlined } from '@ant-design/icons'
+import { ApiOutlined, ArrowRightOutlined, ReloadOutlined, SafetyOutlined } from '@ant-design/icons'
 import { api } from '../api/client'
 import { useLoader } from '../api/hooks'
 import { PageHeader, Loading, ErrorBox, StatCard, StatusTag, formatDateTime, timeAgo } from '../components/common'
+import SystemsCluster from './SystemsCluster'
+import DispatchConsole from '../components/DispatchConsole'
 
 const ACCESS_LABEL: Record<string, { label: string; color: string }> = {
   read: { label: '只读', color: 'blue' },
@@ -13,10 +16,13 @@ const ACCESS_LABEL: Record<string, { label: string; color: string }> = {
 }
 
 export default function ConnectionsPage() {
+  const navigate = useNavigate()
   const [tab, setTab] = useState('connectors')
   const connectors = useLoader('/connectors')
   const models = useLoader('/models')
   const quotas = useLoader('/quotas')
+  const systemsOverview = useLoader('/systems/overview')
+  const systemCount = systemsOverview.data?.systems?.length || 11
   const [checking, setChecking] = useState('')
   const [checkResult, setCheckResult] = useState<any>(null)
   const [sampleConn, setSampleConn] = useState<any>(null)
@@ -60,9 +66,9 @@ export default function ConnectionsPage() {
     <div className="page-wrap">
       <PageHeader
         title="连接与模型中心"
-        description="连接层解决“数据从哪里来、动作回到哪里去”，模型层解决“用什么能力理解、分析、生成与解释”。两者通过统一网关，避免点对点集成与模型硬编码。"
+        description="连接层解决“数据从哪里来、动作回到哪里去”，模型层解决“用什么能力理解、分析、生成与解释”。内置 11 套企业系统实例（MES / ERP / PLM / QMS / CMMS / LIMS / SCADA / OPC UA / MQTT / TSDB / WMS）与综合调度台：模型配置后即可跨系统取数、关联分析与受控写回。"
         extra={
-          <Button icon={<ReloadOutlined />} onClick={() => { connectors.reload(); models.reload(); quotas.reload() }}>
+          <Button icon={<ReloadOutlined />} onClick={() => { connectors.reload(); models.reload(); quotas.reload(); systemsOverview.reload() }}>
             刷新
           </Button>
         }
@@ -122,8 +128,11 @@ export default function ConnectionsPage() {
                                 <Tag>延迟 {c.latencyMs} ms</Tag>
                                 <Tag>最近检查 {timeAgo(c.lastHealth)}</Tag>
                               </div>
-                              <div className="wb-flex" style={{ marginTop: 8 }}>
-                                <Button size="small" type="primary" loading={checking === c.id} onClick={() => runHealth(c)}>
+                              <div className="wb-flex" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+                                <Button size="small" type="primary" icon={<ArrowRightOutlined />} onClick={() => navigate(`/systems/${c.id}`)}>
+                                  进入系统
+                                </Button>
+                                <Button size="small" loading={checking === c.id} onClick={() => runHealth(c)}>
                                   健康检查
                                 </Button>
                                 <Button size="small" onClick={() => setSampleConn(c)}>
@@ -144,6 +153,16 @@ export default function ConnectionsPage() {
                 />
               </div>
             )
+          },
+          {
+            key: 'systems',
+            label: `企业系统（${systemCount}）`,
+            children: <SystemsCluster />
+          },
+          {
+            key: 'dispatch',
+            label: '综合调度',
+            children: <DispatchConsole />
           },
           {
             key: 'models',

@@ -7,7 +7,10 @@ import { appendAudit, verifyAuditChain } from '../services/audit.js'
 import { routeModel } from '../services/modelGateway.js'
 import { searchClauses } from '../services/taskEngine.js'
 import { genSeries, evaluateSensorSeries } from '../domain/timeseries.js'
-import { getActor, actorFromUser } from './helpers.js'
+import { getActor, actorFromUser, asyncRoute } from './helpers.js'
+import {
+  draftAgent, draftSkill, createAgentRecord, updateAgentRecord, createSkillRecord, publishSkillRecord, parseSkillImport
+} from '../services/studioService.js'
 
 export function catalogRouter(db) {
   const r = Router()
@@ -160,20 +163,93 @@ export function catalogRouter(db) {
     res.json({ evaluation: hydrateEvaluation(evaluation), reused: false })
   })
 
+  // ============ 智能体中心：列表 / 详情 / 对话创建 / 创建更新 ============
+  const agentSkillDetails = () => Object.fromEntries(rows(db, 'SELECT id, key, name, version, category, description, status FROM skills').map((s) => [s.id, s]))
+
   r.get('/agents', (req, res) => {
-    const skills = Object.fromEntries(rows(db, 'SELECT id, name, version FROM skills').map((s) => [s.id, s]))
-    const list = rows(db, 'SELECT * FROM agents').map((a) => {
+    const skills = agentSkillDetails()
+    const list = rows(db, 'SELECT * FROM agents ORDER BY rowid ASC').map((a) => {
       const h = hydrateAgent(a)
-      return { ...h, skillNames: h.skills.map((id) => skills[id]?.name || id) }
+      return { ...h, skillNames: h.skills.map((id) => skills[id]?.name || id), skillDetails: h.skills.map((id) => skills[id]).filter(Boolean) }
     })
     res.json({ agents: list })
+  })
+
+  r.post('/agents/draft', asyncRoute(async (req, res) => {
+    const actor = getActor(req, db)
+    if (!actor) return res.status(401).json({ error: '请先登录（选择用户）' })
+    const result = await draftAgent(db, { messages: req.body?.messages || [], current: req.body?.current || null, actor })
+    res.json(result)
+  }))
+
+  r.post('/agents', (req, res) => {
+    const actor = getActor(req, db)
+    if (!actor) return res.status(401).json({ error: '请先登录（选择用户）' })
+    const input = req.body || {}
+    if (!String(input.name || '').trim()) return res.status(400).json({ error: '智能体名称不能为空' })
+    const agent = createAgentRecord(db, { input, actor: actorFromUser(actor) })
+    res.status(201).json({ agent })
+  })
+
+  r.patch('/agents/:id', (req, res) => {
+    const actor = getActor(req, db)
+    if (!actor) return res.status(401).json({ error: '请先登录（选择用户）' })
+    const agent = updateAgentRecord(db, req.params.id, req.body || {}, actorFromUser(actor))
+    res.json({ agent })
   })
 
   r.get('/agents/:id', (req, res) => {
     const row = one(db, 'SELECT * FROM agents WHERE id = ? OR code = ?', req.params.id, req.params.id)
     if (!row) return res.status(404).json({ error: '智能体不存在' })
     const evals = rows(db, 'SELECT * FROM evaluations WHERE target_type = ? AND target_id = ?', 'agent', row.id).map(hydrateEvaluation)
-    res.json({ agent: hydrateAgent(row), evaluations: evals })
+    const skills = agentSkillDetails()
+    const h = hydrateAgent(row)
+    res.json({ agent: { ...h, skillNames: h.skills.map((id) => skills[id]?.name || id), skillDetails: h.skills.map((id) => skills[id]).filter(Boolean) }, evaluations: evals })
+  })
+
+  // ============ 技能中心：对话创建 / 创建 / 导入 / 上架（参考晓伴技能包创建、导入、上架到商店） ============
+  r.post('/skills/draft', asyncRoute(async (req, res) => {
+    const actor = getActor(req, db)
+    if (!actor) return res.status(401).json({ error: '请先登录（选择用户）' })
+    const result = await draftSkill(db, { messages: req.body?.messages || [], current: req.body?.current || null, actor })
+    res.json(result)
+  }))
+
+  r.post('/skills', (req, res) => {
+    const actor = getActor(req, db)
+    if (!actor) return res.status(401).json({ error: '请先登录（选择用户）' })
+    const input = req.body || {}
+    if (!String(input.name || '').trim()) return res.status(400).json({ error: '技能名称不能为空' })
+    const skill = createSkillRecord(db, { input, actor: actorFromUser(actor), source: input.source || '对话创建', auditAction: 'skill.create' })
+    res.status(201).json({ skill })
+  })
+
+  r.post('/skills/import', (req, res) => {
+    const actor = getActor(req, db)
+    if (!actor) return res.status(401).json({ error: '请先登录（选择用户）' })
+    const { content, filename = '', publish = false } = req.body || {}
+    const parsed = parseSkillImport(content, { filename, actor: actorFromUser(actor) })
+    const skill = createSkillRecord(db, {
+      input: { ...parsed, status: publish ? '已上架' : '未上架' },
+      actor: actorFromUser(actor),
+      source: '导入',
+      auditAction: 'skill.import'
+    })
+    res.status(201).json({ skill })
+  })
+
+  r.post('/skills/:id/publish', (req, res) => {
+    const actor = getActor(req, db)
+    if (!actor) return res.status(401).json({ error: '请先登录（选择用户）' })
+    const skill = publishSkillRecord(db, req.params.id, actorFromUser(actor), true)
+    res.json({ skill })
+  })
+
+  r.post('/skills/:id/unpublish', (req, res) => {
+    const actor = getActor(req, db)
+    if (!actor) return res.status(401).json({ error: '请先登录（选择用户）' })
+    const skill = publishSkillRecord(db, req.params.id, actorFromUser(actor), false)
+    res.json({ skill })
   })
 
   // ============ 连接器 / 模型 ============
@@ -257,7 +333,7 @@ export function catalogRouter(db) {
 
   r.patch('/settings/:key', (req, res) => {
     const actor = getActor(req, db)
-    if (!actor || actor.role !== 'itot') return res.status(403).json({ error: '仅 IT/OT 与数据团队可修改平台设置' })
+    if (!actor || !['itot', 'admin'].includes(actor.role)) return res.status(403).json({ error: '仅 IT/OT 与数据团队或超级管理员可修改平台设置' })
     const row = one(db, 'SELECT * FROM settings WHERE key = ?', req.params.key)
     if (!row) return res.status(404).json({ error: '配置项不存在' })
     db.prepare('UPDATE settings SET value = ? WHERE key = ?').run(String(req.body?.value ?? ''), req.params.key)

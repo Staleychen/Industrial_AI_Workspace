@@ -33,6 +33,9 @@ playwright-report/
 test-results/
 coverage/
 
+# 启动器运行状态与日志
+.launcher/
+
 # 日志与系统文件
 *.log
 .DS_Store

@@ -17,7 +17,19 @@ export const sites = [
   { id: 'site-2-line-1', tenant_id: 't1', name: '机加一线', type: '产线', parent_id: 'site-2', description: '液压成型与精密机加', address: '' }
 ]
 
+// 超级管理员账号：用于账号管理，拥有平台全部权限（仍须遵循审批、审计与三条红线）
+export const SUPER_ADMIN_USER = {
+  id: 'u_admin', name: '超级管理员', role: 'admin', role_name: '超级管理员', title: '平台超级管理员', dept: '数字化部',
+  site_id: 'site-1', color: '#111827', permissions: ['*'],
+  description: '管理平台账号与角色，拥有全部模块权限；审批与写操作仍须留痕审计，不绕过三条红线'
+}
+
+export const SUPER_ADMIN_PERMISSION = {
+  id: 'p_admin', role: 'admin', module: '平台全部模块', actions_json: ['所有模块访问', '账号与角色管理', '审批全部动作', '系统参数配置', '连接器与模型管理', '技能与智能体管理', '审计查看'], scope: '全平台', note: '超级管理员：账号管理 + 全部权限；不绕过三条红线、审批回执与审计留痕'
+}
+
 export const users = [
+  SUPER_ADMIN_USER,
   {
     id: 'u_op', name: '王建国', role: 'operator', role_name: '一线操作工 / 班组长', title: '喷煤线班长', dept: '炼铁车间',
     site_id: 'site-1', color: '#2A80E9', permissions: ['workbench', 'apps', 'tasks', 'approvals:view', 'knowledge', 'artifacts', 'safety'],
@@ -67,7 +79,8 @@ export const permissions = [
   { id: 'p9', role: 'manager', module: '运营与治理', actions_json: ['查看', '审批高危动作', '查看审计'], scope: '本厂', note: '经营指标与阶段门评审' },
   { id: 'p10', role: 'itot', module: '平台治理', actions_json: ['管理连接器', '管理模型', '管理技能', '查看审计', '配置配额', '数据分级'], scope: '全租户', note: '最小权限与双人复核' },
   { id: 'p11', role: 'operator', module: '设备控制（写）', actions_json: [], scope: '-', note: '红线：禁止任何直接写安全联锁/关键设备参数的权限' },
-  { id: 'p12', role: 'itot', module: '安全联锁（写）', actions_json: [], scope: '-', note: '红线：平台无直连控制层写接口' }
+  { id: 'p12', role: 'itot', module: '安全联锁（写）', actions_json: [], scope: '-', note: '红线：平台无直连控制层写接口' },
+  SUPER_ADMIN_PERMISSION
 ]
 
 const tsBase = (hourAgo) => new Date(Date.now() - hourAgo * 3600 * 1000).toISOString()

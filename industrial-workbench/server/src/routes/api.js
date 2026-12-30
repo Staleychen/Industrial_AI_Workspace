@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { rows, one, parseJson, toJson, nowIso, updateRow, insertRow, uid, migrate } from '../db.js'
+import { rows, one, parseJson, toJson, nowIso, updateRow, insertRow, uid, migrate, PLATFORM_NAME } from '../db.js'
 import { seedAll } from '../seed/index.js'
 import { ROLES, TASK_STATUS, APPROVAL_STATUS, ACTION_LEVELS, SCENARIO_APPS, DATA_LEVELS } from '../constants.js'
 import {
@@ -8,6 +8,7 @@ import {
 } from '../services/serialize.js'
 import { appendAudit, verifyAuditChain } from '../services/audit.js'
 import { createApproval, decideApproval, listApprovals, HttpError } from '../services/approvalService.js'
+import { ensureSystemData } from '../services/systemHub.js'
 import { runTask, getTaskDetail, searchClauses } from '../services/taskEngine.js'
 import { createTaskRecord, taskWithMeta, getActor, actorFromUser, SCENARIO_DEFAULTS, asyncRoute } from './helpers.js'
 import { routeModel, externalLlmConfig } from '../services/modelGateway.js'
@@ -20,7 +21,11 @@ import { analyzeHazards, gradeQuiz } from '../domain/safety.js'
 function userView(u) {
   if (!u) return null
   const role = ROLES.find((r) => r.key === u.role)
-  return { id: u.id, name: u.name, role: u.role, roleName: role?.name || u.role, shortRole: role?.short || u.role, title: u.title, dept: u.dept, siteId: u.site_id, color: u.color, permissions: parseJson(u.permissions, []), description: u.description }
+  return {
+    id: u.id, name: u.name, role: u.role, roleName: role?.name || u.role_name || u.role, shortRole: role?.short || u.role,
+    title: u.title, dept: u.dept, siteId: u.site_id, color: u.color, permissions: parseJson(u.permissions, []), description: u.description,
+    status: u.status || '启用', createdAt: u.created_at || null, updatedAt: u.updated_at || null, isSuperAdmin: u.role === 'admin'
+  }
 }
 
 export function apiRouter(db) {
@@ -37,6 +42,7 @@ export function apiRouter(db) {
     db.exec('PRAGMA foreign_keys = ON;')
     migrate(db)
     seedAll(db)
+    ensureSystemData(db)
     res.json({ ok: true, seeded: true, time: nowIso(), tables: tables.length })
   })
 
@@ -44,7 +50,7 @@ export function apiRouter(db) {
   r.get('/bootstrap', (req, res) => {
     const tenant = one(db, 'SELECT * FROM tenants LIMIT 1')
     const sites = rows(db, 'SELECT * FROM sites').map((s) => ({ id: s.id, name: s.name, type: s.type, parentId: s.parent_id, description: s.description }))
-    const users = rows(db, 'SELECT * FROM users').map(userView)
+    const users = rows(db, "SELECT * FROM users WHERE COALESCE(status, '启用') != '停用' ORDER BY CASE WHEN role = 'admin' THEN 0 ELSE 1 END, rowid ASC").map(userView)
     const settings = rows(db, 'SELECT * FROM settings').map((s) => ({ key: s.key, value: s.value }))
     const counts = {
       tasks: one(db, 'SELECT COUNT(*) AS c FROM tasks')?.c || 0,
@@ -59,13 +65,14 @@ export function apiRouter(db) {
     res.json({
       tenant, sites, users, roles: ROLES, taskStatus: TASK_STATUS, approvalStatus: APPROVAL_STATUS,
       actionLevels: ACTION_LEVELS, apps: SCENARIO_APPS, dataLevels: DATA_LEVELS, settings, counts,
+      platformName: PLATFORM_NAME,
       modelProvider: externalLlmConfig() ? 'openai-compatible' : 'local',
       serverTime: nowIso()
     })
   })
 
   r.get('/users', (req, res) => {
-    res.json({ users: rows(db, 'SELECT * FROM users').map(userView) })
+    res.json({ users: rows(db, "SELECT * FROM users WHERE COALESCE(status, '启用') != '停用' ORDER BY CASE WHEN role = 'admin' THEN 0 ELSE 1 END, rowid ASC").map(userView) })
   })
 
   // ============ 工作台首页 ============
@@ -77,7 +84,7 @@ export function apiRouter(db) {
     const roleTasks = allTasks.filter((t) => t.role === user.role)
     const visibleTasks = myTasks.length ? [...myTasks, ...roleTasks.filter((t) => t.id !== myTasks[0]?.id && !myTasks.some((m) => m.id === t.id))] : roleTasks
     const pendingApprovals = listApprovals(db, { status: 'pending' })
-    const canApprove = (approval) => ['manager', 'itot'].includes(user.role) || user.role === approval.approverRole
+    const canApprove = (approval) => ['manager', 'itot', 'admin'].includes(user.role) || user.role === approval.approverRole
     const myApprovals = pendingApprovals.filter(canApprove)
     const enrichApproval = (a) => {
       const reqUser = a.requestedBy ? one(db, 'SELECT name FROM users WHERE id = ?', a.requestedBy) : null
@@ -93,7 +100,7 @@ export function apiRouter(db) {
     const artifacts = rows(db, 'SELECT * FROM artifacts ORDER BY created_at DESC LIMIT 5').map(hydrateArtifact)
     const totalTasks = allTasks.length
     const completedTasks = allTasks.filter((t) => t.status === 'completed').length
-    const quickApps = SCENARIO_APPS.filter((a) => a.roles.includes(user.role) || user.role === 'itot' || user.role === 'manager')
+    const quickApps = SCENARIO_APPS.filter((a) => a.roles.includes(user.role) || user.role === 'itot' || user.role === 'manager' || user.role === 'admin')
     const scenarios = rows(db, 'SELECT * FROM scenarios ORDER BY CASE priority WHEN \'P0\' THEN 1 WHEN \'P1\' THEN 2 ELSE 3 END').map(hydrateScenario)
     res.json({
       user,
@@ -501,7 +508,7 @@ export function apiRouter(db) {
   r.post('/gates/:id/toggle', (req, res) => {
     const actor = getActor(req, db)
     if (!actor) return res.status(401).json({ error: '请先登录' })
-    if (!['manager', 'itot'].includes(actor.role)) return res.status(403).json({ error: '仅厂长/ITOT 可调整阶段门检查项' })
+    if (!['manager', 'itot', 'admin'].includes(actor.role)) return res.status(403).json({ error: '仅厂长/ITOT/超级管理员 可调整阶段门检查项' })
     const row = one(db, 'SELECT * FROM gates WHERE id = ? OR milestone = ?', req.params.id, req.params.id)
     if (!row) return res.status(404).json({ error: '阶段门不存在' })
     const index = Number(req.body?.index)
@@ -579,6 +586,7 @@ export function apiRouter(db) {
   r.post('/session/switch', (req, res) => {
     const user = one(db, 'SELECT * FROM users WHERE id = ?', req.body?.userId)
     if (!user) return res.status(404).json({ error: '用户不存在' })
+    if (user.status === '停用') return res.status(403).json({ error: '账号已停用，请联系超级管理员' })
     appendAudit(db, { actor: actorFromUser(user), action: 'session.switch', targetType: 'user', targetId: user.id, detail: { role: user.role } })
     res.json({ user: userView(user) })
   })

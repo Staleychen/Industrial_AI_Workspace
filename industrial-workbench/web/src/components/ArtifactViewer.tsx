@@ -16,7 +16,8 @@ export const ARTIFACT_TYPE_LABEL: Record<string, string> = {
   quiz_result: '安全考核结果',
   energy_report: '能耗分析报告',
   kitting_report: '齐套跟单报告',
-  design_review_draft: '设计变更影响分析草稿'
+  design_review_draft: '设计变更影响分析草稿',
+  dispatch_report: '跨系统综合调度报告'
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -116,9 +117,112 @@ function EightDView({ data }: { data: Record<string, any> }) {
   )
 }
 
+function DispatchReportView({ data }: { data: Record<string, any> }) {
+  const steps: any[] = data.steps || []
+  const insights: any[] = data.insights || []
+  const meta = data.metrics || {}
+  const levelTag: Record<string, { color: string; label: string }> = {
+    risk: { color: 'red', label: '风险' },
+    warn: { color: 'orange', label: '关注' },
+    ok: { color: 'green', label: '有利' },
+    info: { color: 'blue', label: '信息' }
+  }
+  return (
+    <>
+      {data.summary ? <MarkdownView content={data.summary} /> : null}
+      <Section title="调度信息">
+        <Descriptions size="small" column={2} bordered>
+          <Descriptions.Item label="调度编号">{data.dispatchCode || '-'}</Descriptions.Item>
+          <Descriptions.Item label="场景">{data.scenarioTitle || data.scenarioKey || '-'}</Descriptions.Item>
+          <Descriptions.Item label="模型">{data.model?.name || '-'}{data.provider ? ` · ${data.provider}` : ''}</Descriptions.Item>
+          <Descriptions.Item label="路由依据">{data.model?.routeReason || '-'}</Descriptions.Item>
+          <Descriptions.Item label="协同系统" span={2}>
+            {(data.systems || []).map((s: any) => (
+              <Tag key={s.id} style={{ marginBottom: 2 }}>{s.code} · {s.protocol}</Tag>
+            ))}
+          </Descriptions.Item>
+          <Descriptions.Item label="调用统计" span={2}>
+            {steps.length} 步工具调用 · {meta.recordCount ?? '-'} 条业务记录 · {meta.totalTokens ?? '-'} tokens · 用时 {((meta.durationMs || 0) / 1000).toFixed(2)} s
+          </Descriptions.Item>
+        </Descriptions>
+      </Section>
+      {insights.length ? (
+        <Section title={`跨系统发现与风险（${insights.length}）`}>
+          {insights.map((ins: any, i: number) => {
+            const t = levelTag[ins.level] || levelTag.info
+            return (
+              <div key={i} style={{ padding: '6px 0', borderBottom: '1px dashed var(--border)' }}>
+                <div style={{ fontSize: 13, fontWeight: 600 }}>
+                  <Tag color={t.color} style={{ marginInlineEnd: 6 }}>{t.label}</Tag>
+                  {ins.title}
+                </div>
+                <div className="wb-muted" style={{ fontSize: 12.5, marginTop: 3 }}>{ins.text}</div>
+              </div>
+            )
+          })}
+        </Section>
+      ) : null}
+      {steps.length ? (
+        <Section title={`跨系统工具调用轨迹（${steps.length} 步）`}>
+          <Collapse
+            size="small"
+            items={steps.map((s: any) => {
+              const records = s.records || []
+              const keys = records[0] ? Object.keys(records[0]).filter((k) => !k.startsWith('__')).slice(0, 8) : []
+              return {
+                key: String(s.seq),
+                label: (
+                  <span style={{ fontSize: 13 }}>
+                    <Tag style={{ marginInlineEnd: 6 }}>{s.systemCode}</Tag>
+                    <strong>{s.action}</strong>
+                    <span className="wb-subtle" style={{ marginLeft: 8 }}>{s.total} 条 · {s.durationMs} ms</span>
+                  </span>
+                ),
+                children: (
+                  <div>
+                    <div className="wb-mono" style={{ color: 'var(--color-text-3)', marginBottom: 6 }}>{s.query}</div>
+                    <div style={{ fontSize: 13, marginBottom: 4 }}><b>关键发现：</b>{s.highlight}</div>
+                    <div className="wb-muted" style={{ fontSize: 12.5, marginBottom: keys.length ? 8 : 0 }}>{s.summary}</div>
+                    {keys.length ? (
+                      <Table
+                        size="small"
+                        pagination={false}
+                        rowKey={(_, i) => String(i)}
+                        dataSource={records}
+                        scroll={{ x: 'max-content' }}
+                        columns={keys.map((k) => ({
+                          title: k,
+                          dataIndex: k,
+                          render: (v: any) => (v === null || v === undefined ? '-' : typeof v === 'object' ? JSON.stringify(v) : String(v))
+                        }))}
+                      />
+                    ) : null}
+                  </div>
+                )
+              }
+            })}
+          />
+        </Section>
+      ) : null}
+      {data.recommendations?.length ? (
+        <Section title="建议动作">
+          <ol style={{ margin: 0, paddingLeft: 18 }}>
+            {data.recommendations.map((r: string, i: number) => (
+              <li key={i} style={{ fontSize: 13, marginBottom: 3 }}>{r}</li>
+            ))}
+          </ol>
+        </Section>
+      ) : null}
+      <ReviewPoints points={data.manualReview} />
+    </>
+  )
+}
+
 export function ArtifactBody({ artifact }: { artifact: any }) {
   const c = artifact?.content || artifact || {}
   switch (artifact?.type) {
+    case 'dispatch_report':
+      return <DispatchReportView data={c} />
     case '8d_report':
       return (
         <>

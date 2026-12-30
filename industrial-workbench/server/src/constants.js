@@ -1,4 +1,5 @@
 export const ROLES = [
+  { key: 'admin', name: '超级管理员', short: '超管', icon: 'crown', description: '账号与角色管理；拥有平台全部模块权限（仍遵循审批、审计与三条红线）' },
   { key: 'operator', name: '一线操作工 / 班组长', short: '操作工', icon: 'tool', description: '按 SOP 作业、点检、异常上报、交接班、班前会' },
   { key: 'process', name: '工艺工程师', short: '工艺', icon: 'experiment', description: '工艺参数分析、异常处置、变更评估、SOP 维护' },
   { key: 'equipment', name: '设备工程师', short: '设备', icon: 'setting', description: '点检、预测性维护、故障诊断、备件与检修' },
@@ -7,6 +8,18 @@ export const ROLES = [
   { key: 'manager', name: '厂长 / 经营层', short: '厂长', icon: 'crown', description: '经营分析、异常预警、投资与改进决策' },
   { key: 'itot', name: 'IT / OT / 数据团队', short: 'IT/OT', icon: 'code', description: '平台建设、系统集成、数据治理、安全与运维' }
 ]
+
+// 新建账号时的默认模块权限（超级管理员为全部权限 *；实际访问仍受三条红线、审批与审计约束）
+export const ROLE_PERMISSIONS = {
+  admin: ['*'],
+  operator: ['workbench', 'apps', 'tasks', 'approvals:view', 'knowledge', 'artifacts', 'safety'],
+  process: ['workbench', 'apps', 'tasks', 'knowledge', 'artifacts', 'sop', 'approvals:view'],
+  equipment: ['workbench', 'apps', 'tasks', 'knowledge', 'artifacts', 'approvals:view', 'approvals:approve_work_order', 'connections'],
+  quality: ['workbench', 'apps', 'tasks', 'knowledge', 'artifacts', 'approvals:view', 'approvals:approve_quality'],
+  planning: ['workbench', 'apps', 'tasks', 'knowledge', 'artifacts', 'approvals:view'],
+  manager: ['workbench', 'apps', 'tasks', 'approvals:view', 'approvals:approve_all', 'artifacts', 'operations', 'governance:view'],
+  itot: ['workbench', 'apps', 'tasks', 'knowledge', 'skills', 'agents', 'connections', 'models', 'operations', 'governance', 'settings', 'artifacts']
+}
 
 export const TASK_STATUS = {
   draft: '草稿',

@@ -39,28 +39,95 @@ export default function ScenariosPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, scenarios.length])
 
+  const scenarioNumbers = useMemo(() => {
+    const map: Record<string, number> = {}
+    scenarios.forEach((s, i) => {
+      map[s.key] = i + 1
+    })
+    return map
+  }, [scenarios])
+
+  const matrixPoints = useMemo(() => {
+    const totals: Record<string, number> = {}
+    scenarios.forEach((s) => {
+      const key = `${s.feasibilityScore}|${s.valueScore}`
+      totals[key] = (totals[key] || 0) + 1
+    })
+    const seen: Record<string, number> = {}
+    return scenarios.map((s) => {
+      const base = `${s.feasibilityScore}|${s.valueScore}`
+      const dupIndex = seen[base] || 0
+      seen[base] = dupIndex + 1
+      const group = totals[base] || 1
+      let dx = 0
+      let dy = 0
+      if (group > 1) {
+        const angle = (Math.PI * 2 * dupIndex) / group
+        dx = Math.cos(angle) * 0.58
+        dy = Math.sin(angle) * 0.48
+      }
+      return {
+        key: s.key,
+        name: s.name,
+        priority: s.priority,
+        number: scenarioNumbers[s.key],
+        x: s.feasibilityScore + dx,
+        y: s.valueScore + dy,
+        rep: s.replicabilityScore,
+        feasibility: s.feasibilityScore,
+        value: s.valueScore,
+        jittered: group > 1
+      }
+    })
+  }, [scenarios, scenarioNumbers])
+
   const matrixOption = useMemo(
     () => ({
-      grid: { left: 56, right: 40, top: 40, bottom: 46, containLabel: true },
+      legend: { right: 0, top: 0, itemWidth: 10, itemHeight: 8, textStyle: { fontSize: 11 } },
+      grid: { left: 56, right: 40, top: 44, bottom: 46, containLabel: true },
       tooltip: {
-        formatter: (p: any) => `${p.data[3]}<br/>价值 ${p.data[1]} · 可行性 ${p.data[0]} · 可复制 ${p.data[2]}`
+        formatter: (p: any) => {
+          const d = p.data
+          return `<b>${d[4]}. ${d[3]}</b>（${d[6]}）<br/>业务价值 ${d[8]} · 落地可行性 ${d[7]} · 可复制性 ${d[2]}${d[9] ? '<br/><span style="color:#8fa4c2">同分场景为避免重叠已小幅错开显示</span>' : ''}`
+        }
       },
-      xAxis: { name: '落地可行性 →', nameLocation: 'middle', nameGap: 28, min: 0, max: 10, splitLine: { lineStyle: { type: 'dashed', color: '#e9edf4' } } },
-      yAxis: { name: '业务价值 →', min: 0, max: 10, splitLine: { lineStyle: { type: 'dashed', color: '#e9edf4' } } },
+      xAxis: { name: '落地可行性 →', nameLocation: 'middle', nameGap: 28, min: 0, max: 10, interval: 2, splitLine: { lineStyle: { type: 'dashed', color: '#e9edf4' } } },
+      yAxis: { name: '业务价值 →', min: 0, max: 10, interval: 2, splitLine: { lineStyle: { type: 'dashed', color: '#e9edf4' } } },
       series: ['P0', 'P1', 'P2'].map((p) => ({
         name: p,
         type: 'scatter',
-        symbolSize: (d: any) => 16 + d[2] * 1.6,
-        itemStyle: { color: PRIORITY_COLOR[p], opacity: 0.78 },
-        label: { show: true, formatter: (x: any) => x.data[3], position: 'top', fontSize: 11, color: '#14233b' },
-        data: scenarios.filter((s) => s.priority === p).map((s) => [s.feasibilityScore, s.valueScore, s.replicabilityScore, s.name])
+        symbolSize: (d: any) => 18 + d[2] * 1.5,
+        itemStyle: { color: PRIORITY_COLOR[p], opacity: 0.88, borderColor: '#fff', borderWidth: 2 },
+        emphasis: { scale: 1.15 },
+        label: {
+          show: true,
+          position: 'inside',
+          formatter: (x: any) => String(x.data[4]),
+          fontSize: 12,
+          fontWeight: 700,
+          color: '#ffffff'
+        },
+        data: matrixPoints
+          .filter((m) => m.priority === p)
+          .map((m) => [m.x, m.y, m.rep, m.name, m.number, m.key, m.priority, m.feasibility, m.value, m.jittered])
       }))
     }),
-    [scenarios]
+    [matrixPoints]
+  )
+
+  const matrixEvents = useMemo(
+    () => ({
+      click: (params: any) => {
+        const key = params?.data?.[5]
+        if (key) loadDetail(key)
+      }
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
   )
 
   const toggleGate = async (g: any, index: number) => {
-    if (!['manager', 'itot'].includes(user?.role)) {
+    if (!['manager', 'itot', 'admin'].includes(user?.role || '')) {
       message.warning('仅厂长/经营层或 IT/OT 角色可调整阶段门检查项')
       return
     }
@@ -94,17 +161,17 @@ export default function ScenariosPage() {
         <div className="wb-card">
           <div className="wb-card-title">
             <span>场景优先级矩阵</span>
-            <span className="wb-subtle">气泡大小 = 可复制性 · 点击右侧场景卡查看场景包</span>
+            <span className="wb-subtle">气泡内编号对应右侧场景清单 · 气泡大小 = 可复制性 · 点击气泡或场景卡查看场景包</span>
           </div>
-          <EChart option={matrixOption} height={320} />
+          <EChart option={matrixOption} height={340} onEvents={matrixEvents} />
         </div>
         <div className="wb-card">
           <div className="wb-card-title">
             <span>场景清单</span>
-            <span className="wb-subtle">P0 立即启动 · P1 重点培育 · P2 观察储备</span>
+            <span className="wb-subtle">编号与矩阵一致 · P0 立即启动 · P1 重点培育 · P2 观察储备</span>
           </div>
           <div className="wb-stack" style={{ gap: 8, maxHeight: 350, overflow: 'auto' }}>
-            {scenarios.map((s) => (
+            {scenarios.map((s, idx) => (
               <div
                 key={s.key}
                 className="wb-hover-card wb-clickable"
@@ -117,7 +184,26 @@ export default function ScenariosPage() {
                 }}
               >
                 <div className="wb-flex-between">
-                  <strong style={{ fontSize: 13.5 }}>{s.name}</strong>
+                  <span className="wb-flex" style={{ gap: 6, alignItems: 'center' }}>
+                    <span
+                      style={{
+                        width: 20,
+                        height: 20,
+                        borderRadius: '50%',
+                        background: PRIORITY_COLOR[s.priority],
+                        color: '#fff',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: 11,
+                        fontWeight: 700,
+                        flexShrink: 0
+                      }}
+                    >
+                      {scenarioNumbers[s.key] ?? idx + 1}
+                    </span>
+                    <strong style={{ fontSize: 13.5 }}>{s.name}</strong>
+                  </span>
                   <span className="wb-flex">
                     <PriorityTag priority={s.priority} />
                     <Tag color="blue" style={{ marginInlineEnd: 0 }}>{s.stage}</Tag>

@@ -163,7 +163,14 @@ export function hydrateSkill(row) {
     acceptance: parseJson(row.acceptance_json, []),
     rollback: row.rollback,
     stats: parseJson(row.stats_json, {}),
-    skillMd: row.skill_md
+    skillMd: row.skill_md,
+    status: row.status || (row.lifecycle === '已发布' ? '已上架' : '未上架'),
+    source: row.source || '内置',
+    tags: parseJson(row.tags_json, []),
+    authorId: row.author_id || null,
+    publishedAt: row.published_at || null,
+    createdAt: row.created_at || null,
+    updatedAt: row.updated_at || null
   }
 }
 
@@ -180,7 +187,18 @@ export function hydrateAgent(row) {
     description: row.description,
     status: row.status,
     metrics: parseJson(row.metrics_json, {}),
-    workflow: parseJson(row.workflow_json, [])
+    workflow: parseJson(row.workflow_json, []),
+    tagline: row.tagline || row.description || '',
+    avatarColor: row.avatar_color || '#2A80E9',
+    systemPrompt: row.system_prompt || '',
+    openingMessage: row.opening_message || '',
+    suggestions: parseJson(row.suggestions_json, []),
+    creatorId: row.creator_id || null,
+    creatorName: row.creator_name || '数智江海·工业工作台',
+    source: row.source || '内置',
+    createdAt: row.created_at || null,
+    updatedAt: row.updated_at || null,
+    publishedAt: row.published_at || null
   }
 }
 

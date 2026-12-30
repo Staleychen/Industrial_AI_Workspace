@@ -1,0 +1,527 @@
+{
+  "time": "2026-12-29T06:51:46.406Z",
+  "sourceVideo": "/media/user/0f2f3514-6cac-4997-99d2-eaa4e4aa8678/工业ai工作台/demo/工业AI工作台-功能演示-1080P.mp4",
+  "outputVideo": "/media/user/0f2f3514-6cac-4997-99d2-eaa4e4aa8678/工业ai工作台/demo/工业AI工作台-功能演示-1080P-配音版.mp4",
+  "subtitleSrt": "/media/user/0f2f3514-6cac-4997-99d2-eaa4e4aa8678/工业ai工作台/demo/工业AI工作台-功能演示-配音字幕.srt",
+  "voice": "zh-CN-YunyangNeural",
+  "rate": "+5%",
+  "duration": 411.72,
+  "fileSizeMB": 55.94,
+  "windows": [
+    {
+      "window": "title",
+      "start": 0,
+      "end": 6.6,
+      "duration": 6.6,
+      "sentences": 1,
+      "tempo": 1,
+      "speechEnd": 5.15,
+      "tailSilence": 1.45
+    },
+    {
+      "window": "ch1",
+      "start": 6.6,
+      "end": 32.8,
+      "duration": 26.2,
+      "sentences": 3,
+      "tempo": 1,
+      "speechEnd": 25,
+      "tailSilence": 1.2
+    },
+    {
+      "window": "ch2",
+      "start": 32.8,
+      "end": 97.6,
+      "duration": 64.8,
+      "sentences": 7,
+      "tempo": 1,
+      "speechEnd": 61.05,
+      "tailSilence": 3.75
+    },
+    {
+      "window": "ch3",
+      "start": 97.6,
+      "end": 147.2,
+      "duration": 49.6,
+      "sentences": 5,
+      "tempo": 1,
+      "speechEnd": 47.02,
+      "tailSilence": 2.58
+    },
+    {
+      "window": "ch4",
+      "start": 147.2,
+      "end": 270.8,
+      "duration": 123.6,
+      "sentences": 12,
+      "tempo": 1,
+      "speechEnd": 118.5,
+      "tailSilence": 5.1
+    },
+    {
+      "window": "ch5",
+      "start": 270.8,
+      "end": 316.2,
+      "duration": 45.4,
+      "sentences": 5,
+      "tempo": 1,
+      "speechEnd": 43.13,
+      "tailSilence": 2.27
+    },
+    {
+      "window": "ch6",
+      "start": 316.2,
+      "end": 350.6,
+      "duration": 34.4,
+      "sentences": 4,
+      "tempo": 1,
+      "speechEnd": 32.69,
+      "tailSilence": 1.71
+    },
+    {
+      "window": "ch7",
+      "start": 350.6,
+      "end": 381.8,
+      "duration": 31.2,
+      "sentences": 4,
+      "tempo": 1,
+      "speechEnd": 29.24,
+      "tailSilence": 1.96
+    },
+    {
+      "window": "ch8",
+      "start": 381.8,
+      "end": 404.4,
+      "duration": 22.6,
+      "sentences": 3,
+      "tempo": 1,
+      "speechEnd": 20.07,
+      "tailSilence": 2.53
+    },
+    {
+      "window": "end",
+      "start": 404.4,
+      "end": 411.72,
+      "duration": 7.32,
+      "sentences": 1,
+      "tempo": 1.02,
+      "speechEnd": 6.75,
+      "tailSilence": 0.57
+    }
+  ],
+  "sentences": [
+    {
+      "window": "title",
+      "index": 0,
+      "text": "欢迎观看工业 AI 工作台全功能演示。",
+      "start": 1.6,
+      "end": 5.152,
+      "tempo": 1
+    },
+    {
+      "window": "ch1",
+      "index": 0,
+      "text": "首先进入工业 AI 工作台统一入口。一线操作工、工艺、设备、质量、计划、厂长与 IT 团队，七类核心用户按岗位登录。",
+      "start": 7.6,
+      "end": 19.072,
+      "tempo": 1
+    },
+    {
+      "window": "ch1",
+      "index": 1,
+      "text": "角色工作台把任务、待办审批、快捷应用与经营指标一屏聚合，切换岗位身份，工作台随角色而变。",
+      "start": 19.422,
+      "end": 28.086,
+      "tempo": 1
+    },
+    {
+      "window": "ch1",
+      "index": 2,
+      "text": "任务、待办与指标，一屏尽览。",
+      "start": 28.436,
+      "end": 31.604,
+      "tempo": 1
+    },
+    {
+      "window": "ch2",
+      "index": 0,
+      "text": "接下来体验 Codex 风格的 AI 对话。在输入框直接描述现场问题，系统自动识别场景、创建任务单，并调用确定性分析技能。",
+      "start": 34.1,
+      "end": 45.068,
+      "tempo": 1
+    },
+    {
+      "window": "ch2",
+      "index": 1,
+      "text": "在设备诊断示例中，AI 给出根因假设、处理建议与人工复核点，并生成诊断报告和 CMMS 工单草案；写操作只进入审批，不会未经确认写回系统。",
+      "start": 45.418,
+      "end": 58.45,
+      "tempo": 1
+    },
+    {
+      "window": "ch2",
+      "index": 2,
+      "text": "执行步骤与参考来源全部可展开追溯，继续追问，多轮对话会自动继承上下文。",
+      "start": 58.8,
+      "end": 66.024,
+      "tempo": 1
+    },
+    {
+      "window": "ch2",
+      "index": 3,
+      "text": "切换到质量 8D 场景，参数偏差由程序计算，证据链清晰可查；也可以直接查询待办审批。",
+      "start": 66.374,
+      "end": 74.822,
+      "tempo": 1
+    },
+    {
+      "window": "ch2",
+      "index": 4,
+      "text": "欢迎页内置快捷提示，覆盖八大场景，也支持指定场景与模型；历史会话自动保存，随时切换。",
+      "start": 75.172,
+      "end": 83.548,
+      "tempo": 1
+    },
+    {
+      "window": "ch2",
+      "index": 5,
+      "text": "回复中的结论都附带测点快照与手册条款，置信度与人工复核点一目了然。",
+      "start": 83.898,
+      "end": 90.786,
+      "tempo": 1
+    },
+    {
+      "window": "ch2",
+      "index": 6,
+      "text": "所有结论可追溯、可复核。",
+      "start": 91.136,
+      "end": 93.848,
+      "tempo": 1
+    },
+    {
+      "window": "ch3",
+      "index": 0,
+      "text": "在任务与对话中心，任务单以对象、目标、约束、资源、责任与验收五字段标准化描述，确保每一步可执行、可审计、可复用。",
+      "start": 98.6,
+      "end": 109.448,
+      "tempo": 1
+    },
+    {
+      "window": "ch3",
+      "index": 1,
+      "text": "在新建任务单保存并立即执行，系统自动完成上下文装配、确定性分析、结果校验与交付，并生成待审批工单。",
+      "start": 109.798,
+      "end": 119.494,
+      "tempo": 1
+    },
+    {
+      "window": "ch3",
+      "index": 2,
+      "text": "进入审批中心，核对动作预览与影响范围，二次确认后才会写入 CMMS 并读取回执，任务随即闭环。",
+      "start": 119.844,
+      "end": 128.988,
+      "tempo": 1
+    },
+    {
+      "window": "ch3",
+      "index": 3,
+      "text": "任务详情完整回放执行步骤、参考来源与事件轨迹；已完成的审批单独归档，全程写入审计链。",
+      "start": 129.338,
+      "end": 137.57,
+      "tempo": 1
+    },
+    {
+      "window": "ch3",
+      "index": 4,
+      "text": "交付物支持在线预览、签署与归档，任务状态从待执行到已完成全程可视。",
+      "start": 137.92,
+      "end": 144.616,
+      "tempo": 1
+    },
+    {
+      "window": "ch4",
+      "index": 0,
+      "text": "应用中心汇聚八大工业场景。设备点检与检修应用把实时测点、阈值线与报警记录集中呈现，切换测点即可对比趋势，一键 AI 诊断即可生成诊断报告与工单草案。",
+      "start": 148.2,
+      "end": 163.104,
+      "tempo": 1
+    },
+    {
+      "window": "ch4",
+      "index": 1,
+      "text": "质量分析与 8D 应用自动关联缺陷、客诉与过程参数，系统计算偏差并生成包含 D1 到 D8 的 8D 草案与纠正措施清单，质量放行仍由人签署。",
+      "start": 163.704,
+      "end": 177.144,
+      "tempo": 1
+    },
+    {
+      "window": "ch4",
+      "index": 2,
+      "text": "工艺 SOP 助手检索现行版本操作卡，自动比对参数窗口，超出标准范围时给出变更评估草稿。",
+      "start": 177.744,
+      "end": 186,
+      "tempo": 1
+    },
+    {
+      "window": "ch4",
+      "index": 3,
+      "text": "生产报表与班前会按程序汇总 OEE、一次通过率与停机数据，一键生成班前会摘要与交接班重点，每一个数字都来源可查。",
+      "start": 186.6,
+      "end": 197.544,
+      "tempo": 1
+    },
+    {
+      "window": "ch4",
+      "index": 4,
+      "text": "安全培训与合规提供带条款引用的规程问答、随机组卷与后端评分，并对隐患分级、逾期与整改给出建议。",
+      "start": 198.144,
+      "end": 207.576,
+      "tempo": 1
+    },
+    {
+      "window": "ch4",
+      "index": 5,
+      "text": "能耗优化对比基线，识别异常用电并给出节能建议；供应链齐套跟单计算缺口、覆盖率与交付风险。",
+      "start": 208.176,
+      "end": 216.72,
+      "tempo": 1
+    },
+    {
+      "window": "ch4",
+      "index": 6,
+      "text": "研发设计辅助提供图纸检索与变更影响分析草稿；每个应用都遵循先只读、后受控写入的原则。",
+      "start": 217.32,
+      "end": 225.792,
+      "tempo": 1
+    },
+    {
+      "window": "ch4",
+      "index": 7,
+      "text": "所有场景共享同一套知识与指标口径：数据由程序计算，模型负责理解与解释，结论可追溯、可复核。",
+      "start": 226.392,
+      "end": 235.296,
+      "tempo": 1
+    },
+    {
+      "window": "ch4",
+      "index": 8,
+      "text": "每个交付物既可在线预览，也可下载、签署与归档；人工复核点始终清晰标注在结论旁边。",
+      "start": 235.896,
+      "end": 243.792,
+      "tempo": 1
+    },
+    {
+      "window": "ch4",
+      "index": 9,
+      "text": "从设备到质量，从工艺到安全，八大场景共用一套任务单、技能包与审批回执机制，让复制推广更高效。",
+      "start": 244.392,
+      "end": 253.56,
+      "tempo": 1
+    },
+    {
+      "window": "ch4",
+      "index": 10,
+      "text": "每次执行都保留不可篡改的审计记录与事件轨迹，方便复盘与持续优化。",
+      "start": 254.16,
+      "end": 260.616,
+      "tempo": 1
+    },
+    {
+      "window": "ch4",
+      "index": 11,
+      "text": "今天跑通的流程，明天就能在更多产线与工厂复用。",
+      "start": 261.216,
+      "end": 265.704,
+      "tempo": 1
+    },
+    {
+      "window": "ch5",
+      "index": 0,
+      "text": "可信底座让知识可运营、技能可复用、智能体有边界。知识资产按条款级管理，绑定版本与生效日期，过期自动降级。",
+      "start": 271.8,
+      "end": 282.576,
+      "tempo": 1
+    },
+    {
+      "window": "ch5",
+      "index": 1,
+      "text": "语义模型与指标字典统一设备、测点与 KPI 口径；数据质量报告展示覆盖率、知识时效与审计链完整性。",
+      "start": 283.076,
+      "end": 292.46,
+      "tempo": 1
+    },
+    {
+      "window": "ch5",
+      "index": 2,
+      "text": "技能包定义输入输出契约、验收规则与回滚方案，可运行评测并沉淀为可复用的场景资产。",
+      "start": 292.96,
+      "end": 300.976,
+      "tempo": 1
+    },
+    {
+      "window": "ch5",
+      "index": 3,
+      "text": "智能体按 L1、L2、L3 分级授权，高风险写操作有红线约束，让智能体既好用又可控。",
+      "start": 301.476,
+      "end": 310.26,
+      "tempo": 1
+    },
+    {
+      "window": "ch5",
+      "index": 4,
+      "text": "可信底座，让每一次回答都有依据。",
+      "start": 310.76,
+      "end": 313.928,
+      "tempo": 1
+    },
+    {
+      "window": "ch6",
+      "index": 0,
+      "text": "连接与模型中心统一管理十一个连接器与七个模型，只读与受控写清晰分级，健康检查确保链路可用。",
+      "start": 317.2,
+      "end": 326.272,
+      "tempo": 1
+    },
+    {
+      "window": "ch6",
+      "index": 1,
+      "text": "模型网关依据数据敏感度、任务类型与成本自动路由，敏感数据不出厂，配额与用量全程可视。",
+      "start": 326.772,
+      "end": 334.956,
+      "tempo": 1
+    },
+    {
+      "window": "ch6",
+      "index": 2,
+      "text": "交付中心统一管理诊断报告、8D 报告、操作卡与工单草案，支持结构化预览、签署、归档与下载。",
+      "start": 335.456,
+      "end": 345.056,
+      "tempo": 1
+    },
+    {
+      "window": "ch6",
+      "index": 3,
+      "text": "连接稳定、模型可控、交付可查。",
+      "start": 345.556,
+      "end": 348.892,
+      "tempo": 1
+    },
+    {
+      "window": "ch7",
+      "index": 0,
+      "text": "运营看板以北极星指标牵引，闭环率、交付物采纳率、任务成功率与模型成本一屏掌握，价值核算与基线对比一目了然。",
+      "start": 351.6,
+      "end": 361.872,
+      "tempo": 1
+    },
+    {
+      "window": "ch7",
+      "index": 1,
+      "text": "治理与审计内置哈希链审计日志，一键校验、防篡改；权限矩阵、配额管理与数据分类分级，让创新在合规前提下规模化。",
+      "start": 362.372,
+      "end": 373.58,
+      "tempo": 1
+    },
+    {
+      "window": "ch7",
+      "index": 2,
+      "text": "每一步都可追溯、可审计。",
+      "start": 374.08,
+      "end": 376.792,
+      "tempo": 1
+    },
+    {
+      "window": "ch7",
+      "index": 3,
+      "text": "合规内建，复制更稳健。",
+      "start": 377.292,
+      "end": 379.836,
+      "tempo": 1
+    },
+    {
+      "window": "ch8",
+      "index": 0,
+      "text": "场景工厂以四维评分筛选场景，编号气泡与场景清单一一对应，场景包与阶段门让复制有章可循。",
+      "start": 382.8,
+      "end": 391.776,
+      "tempo": 1
+    },
+    {
+      "window": "ch8",
+      "index": 1,
+      "text": "设置页管理租户、部署模式、工厂产线、七类用户与平台参数。",
+      "start": 392.276,
+      "end": 397.868,
+      "tempo": 1
+    },
+    {
+      "window": "ch8",
+      "index": 2,
+      "text": "一键启动器让部署与交付更简单。",
+      "start": 398.368,
+      "end": 401.872,
+      "tempo": 1
+    },
+    {
+      "window": "end",
+      "index": 0,
+      "text": "工业 AI 工作台，让现场问题有据可依。演示到此结束，感谢观看。",
+      "start": 404.7,
+      "end": 411.15,
+      "tempo": 1.02
+    }
+  ],
+  "volume": {
+    "rawVoice": {
+      "i": -25.84,
+      "tp": -4.7,
+      "lra": 5.1
+    },
+    "voiceNormalized": {
+      "i": -17.43,
+      "tp": -1.29,
+      "lra": 4
+    },
+    "music": {
+      "i": -13.6,
+      "tp": -4.15,
+      "lra": 0.8
+    },
+    "gainsDb": {
+      "voice": 1.43,
+      "music": -19.4
+    },
+    "masterLoudness": {
+      "i": -16.23,
+      "tp": -0.85,
+      "lra": 4.3
+    },
+    "masterVolumedetect": {
+      "mean": -20.4,
+      "max": -1
+    }
+  },
+  "mediaInfo": {
+    "programs": [],
+    "streams": [
+      {
+        "codec_name": "h264",
+        "codec_type": "video",
+        "width": 1920,
+        "height": 1080,
+        "r_frame_rate": "25/1"
+      },
+      {
+        "codec_name": "aac",
+        "codec_type": "audio",
+        "sample_rate": "48000",
+        "channels": 2,
+        "r_frame_rate": "0/0"
+      }
+    ],
+    "format": {
+      "duration": "411.720000",
+      "size": "58656627"
+    }
+  }
+}

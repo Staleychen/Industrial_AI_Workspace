@@ -292,7 +292,7 @@ export default function TaskDetailPage() {
                         <Avatar size={22} style={{ background: '#2A80E9', fontSize: 11 }}>
                           AI
                         </Avatar>
-                        <strong style={{ fontSize: 13.5 }}>工业 AI 工作台</strong>
+                        <strong style={{ fontSize: 13.5 }}>数智江海·工业工作台</strong>
                         {meta.modelCode ? <Tag color="blue" style={{ marginInlineEnd: 0 }}>{meta.modelCode}</Tag> : null}
                         {meta.provider ? <Tag style={{ marginInlineEnd: 0 }}>{meta.provider === 'local' ? '本地确定性引擎' : meta.provider}</Tag> : null}
                         {typeof meta.confidence === 'number' ? <Tag color="green" style={{ marginInlineEnd: 0 }}>置信度 {Math.round(meta.confidence * 100)}%</Tag> : null}

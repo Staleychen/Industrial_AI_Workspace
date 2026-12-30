@@ -1,6 +1,7 @@
 import { one, rows, insertRow, updateRow, nowIso, uid, toJson, parseJson } from '../db.js'
 import { hydrateApproval } from './serialize.js'
 import { appendAudit } from './audit.js'
+import { insertMockResource } from './systemHub.js'
 
 export class HttpError extends Error {
   constructor(status, message, detail) {
@@ -66,7 +67,7 @@ export function createApproval(db, input) {
 
 function canApprove(actor, approverRole) {
   if (!actor) return false
-  if (['manager', 'itot'].includes(actor.role)) return true
+  if (['manager', 'itot', 'admin'].includes(actor.role)) return true
   if (actor.role === approverRole) return true
   if (approverRole === 'equipment' && actor.role === 'equipment') return true
   if (approverRole === 'quality' && actor.role === 'quality') return true
@@ -144,6 +145,19 @@ export function decideApproval(db, { id, decision, actor, note = '' }) {
         approval_id: row.id,
         detail_json: toJson({ fromApproval: row.code, parts: fields.parts || [], estimatedHours: fields.estimatedHours || null, receiptNo })
       })
+      insertMockResource(db, 'conn_cmms', 'work_orders', receipt.externalId, {
+        code: receipt.externalId,
+        equipment_code: equipmentCode,
+        title: fields.title || row.title,
+        type: fields.type || '维修工单',
+        priority: fields.priority || '中',
+        status: '待派工',
+        assignee: actor.name || '设备工程师',
+        created_at: ts,
+        source_system: 'CMMS',
+        note: `来自审批 ${row.code}`,
+        parts: fields.parts || []
+      })
     }
     // 更新对应工单草案交付物
     if (row.task_id) {
@@ -155,7 +169,25 @@ export function decideApproval(db, { id, decision, actor, note = '' }) {
       })
     }
   } else if (row.action_type === 'write_qms_action') {
+    timeline.push({ ts, actor: '受控写入适配器（QMS）', action: '执行受控写入', note: `幂等键 ${row.idempotency_key || '-'}；写入前二次校验字段与权限边界` })
     receipt = { receiptNo: `QMS-ACK-${ts.slice(0, 10).replace(/-/g, '')}-${String(Math.floor(Math.random() * 900) + 100)}`, system: 'QMS', accepted: true, at: ts, message: '纠正措施单已创建' }
+    if (fields.resource === 'capas' && fields.capa_no) {
+      const capaData = {
+        capa_no: fields.capa_no,
+        source: fields.source || '综合调度',
+        issue: fields.issue || row.title,
+        action: fields.action || '',
+        owner: fields.owner || '陈思雨',
+        due_date: fields.due_date || '',
+        status: fields.status || '执行中',
+        verify_result: fields.verify_result || '待验证',
+        linked_ref: fields.linked_ref || ''
+      }
+      insertMockResource(db, 'conn_qms', 'capas', fields.capa_no, capaData)
+      receipt.externalId = fields.capa_no
+      receipt.message = `纠正措施单 ${fields.capa_no} 已创建`
+      receipt.readBack = { capa_no: fields.capa_no, status: capaData.status, owner: capaData.owner }
+    }
   } else {
     receipt = { receiptNo: `SYS-ACK-${ts.slice(0, 10).replace(/-/g, '')}-${String(Math.floor(Math.random() * 900) + 100)}`, system: '工作台', accepted: true, at: ts, message: '动作已记录，未直接写入生产系统' }
   }

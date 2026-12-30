@@ -1,7 +1,17 @@
 import React from 'react'
 import ReactECharts from 'echarts-for-react'
 
-export default function EChart({ option, height = 260, style }: { option: any; height?: number; style?: React.CSSProperties }) {
+export default function EChart({
+  option,
+  height = 260,
+  style,
+  onEvents
+}: {
+  option: any
+  height?: number
+  style?: React.CSSProperties
+  onEvents?: Record<string, (...args: any[]) => void>
+}) {
   return (
     <ReactECharts
       option={{
@@ -12,6 +22,7 @@ export default function EChart({ option, height = 260, style }: { option: any; h
         ...option
       }}
       style={{ height, width: '100%', ...style }}
+      onEvents={onEvents}
       notMerge
       lazyUpdate
       opts={{ renderer: 'canvas' }}

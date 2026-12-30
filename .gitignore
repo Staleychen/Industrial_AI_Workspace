@@ -54,6 +54,7 @@ coverage/
 
 # ===== 本地工具 / 编辑器 / 操作系统 =====
 .zhanlu/
+.launcher/
 .idea/
 .vscode/
 .DS_Store
@@ -61,3 +62,6 @@ Thumbs.db
 *.log
 *.swp
 *.swo
+
+# ===== 演示视频输出（可由 npm run demo:video 重新生成）=====
+demo/

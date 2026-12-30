@@ -1,0 +1,154 @@
+{
+  "time": "2026-12-30T02:49:18.845Z",
+  "base": "http://127.0.0.1:8787",
+  "model": "deepseek-chat",
+  "provider": "deepseek",
+  "passed": 6,
+  "failed": 0,
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failedResponses": [],
+  "results": [
+    {
+      "name": "配置状态与问答入口：跨系统问答位于 AI 对话界面，DeepSeek 已连接、示例问题与系统统计",
+      "ok": true,
+      "ms": 2782
+    },
+    {
+      "name": "真实 DeepSeek：一次问答读取全部 11 套企业系统（工具调用 + 覆盖 11/11）",
+      "ok": true,
+      "ms": 8421
+    },
+    {
+      "name": "真实 DeepSeek：M-101 振动跨系统问答（按需调用多个系统工具）",
+      "ok": true,
+      "ms": 38252
+    },
+    {
+      "name": "AI 对话入口：DeepSeek 跨系统问答返回步骤与已读取系统（11/11）",
+      "ok": true,
+      "ms": 22087
+    },
+    {
+      "name": "综合调度模型增强：DeepSeek 生成「模型解读」并计入 provider",
+      "ok": true,
+      "ms": 1916
+    },
+    {
+      "name": "问答记录、模型用量与审计链路核对",
+      "ok": true,
+      "ms": 40
+    }
+  ],
+  "qaRuns": [
+    {
+      "code": "QA-20261230-001",
+      "provider": "deepseek",
+      "model": "deepseek-chat",
+      "modelReturned": "deepseek-flash",
+      "rounds": 2,
+      "toolCalls": 2,
+      "tools": [
+        "list_systems",
+        "read_all_systems"
+      ],
+      "systemsRead": [
+        "conn_mes",
+        "conn_erp",
+        "conn_plm",
+        "conn_qms",
+        "conn_cmms",
+        "conn_lims",
+        "conn_scada",
+        "conn_opcua",
+        "conn_mqtt",
+        "conn_tsdb",
+        "conn_wms"
+      ],
+      "totalSystems": 11,
+      "usage": {
+        "prompt_tokens": 11924,
+        "completion_tokens": 1856,
+        "total_tokens": 13780,
+        "returnedModel": "deepseek-flash",
+        "routedModel": "industrial-private-32b",
+        "systemsListed": [
+          "conn_mes",
+          "conn_erp",
+          "conn_plm",
+          "conn_qms",
+          "conn_cmms",
+          "conn_lims",
+          "conn_scada",
+          "conn_opcua",
+          "conn_mqtt",
+          "conn_tsdb",
+          "conn_wms"
+        ]
+      },
+      "durationMs": 7032
+    },
+    {
+      "code": "QA-20261230-002",
+      "provider": "deepseek",
+      "model": "deepseek-chat",
+      "modelReturned": "deepseek-flash",
+      "rounds": 9,
+      "toolCalls": 20,
+      "tools": [
+        "list_systems",
+        "list_dispatch_scenarios",
+        "run_dispatch_scenario",
+        "system_overview",
+        "get_series",
+        "query_resource",
+        "query_resource",
+        "query_resource",
+        "query_resource",
+        "query_resource",
+        "query_resource",
+        "query_resource",
+        "query_resource",
+        "query_resource",
+        "query_resource",
+        "search_knowledge",
+        "query_resource",
+        "query_resource",
+        "query_resource",
+        "query_resource"
+      ],
+      "systemsRead": [
+        "conn_mes",
+        "conn_erp",
+        "conn_cmms",
+        "conn_lims",
+        "conn_scada",
+        "conn_opcua",
+        "conn_tsdb",
+        "conn_wms"
+      ],
+      "totalSystems": 11,
+      "usage": {
+        "prompt_tokens": 72108,
+        "completion_tokens": 4624,
+        "total_tokens": 76732,
+        "returnedModel": "deepseek-flash",
+        "routedModel": "industrial-private-32b",
+        "systemsListed": [
+          "conn_mes",
+          "conn_erp",
+          "conn_plm",
+          "conn_qms",
+          "conn_cmms",
+          "conn_lims",
+          "conn_scada",
+          "conn_opcua",
+          "conn_mqtt",
+          "conn_tsdb",
+          "conn_wms"
+        ]
+      },
+      "durationMs": 37151
+    }
+  ]
+}

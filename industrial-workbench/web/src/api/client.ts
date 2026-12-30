@@ -70,5 +70,6 @@ export const api = {
     return request<T>(qs ? `${path}?${qs}` : path)
   },
   post: <T = any>(path: string, body?: any) => request<T>(path, { method: 'POST', body: body ?? {} }),
-  patch: <T = any>(path: string, body?: any) => request<T>(path, { method: 'PATCH', body: body ?? {} })
+  patch: <T = any>(path: string, body?: any) => request<T>(path, { method: 'PATCH', body: body ?? {} }),
+  del: <T = any>(path: string) => request<T>(path, { method: 'DELETE' })
 }

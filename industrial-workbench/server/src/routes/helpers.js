@@ -6,7 +6,8 @@ export function getActor(req, db) {
   const id = req.headers['x-user-id'] || req.query.userId || req.body?.userId || req.body?.actorId
   if (!id) return null
   const user = one(db, 'SELECT * FROM users WHERE id = ?', id)
-  return user || null
+  if (!user || user.status === '停用') return null
+  return user
 }
 
 export function actorFromUser(user) {

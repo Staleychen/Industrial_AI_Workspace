@@ -11,7 +11,7 @@ export function answerSafetyQuestion(question, clauses = []) {
   const top = clauses.slice(0, 3)
   const answer = [
     `根据现行安全规程，关于「${question}」：`,
-    ...top.map((c, i) => `${i + 1}. 【${c.assetTitle} ${c.clause}】${c.content}`),
+    ...top.map((c, i) => `${i + 1}. 【${c.assetTitle} ${c.clause}】${c.content || c.snippet || ''}`),
     '执行要求：上述条款为强制要求；若作业条件或现场情况与规程不符，先停止作业并上报 EHS 确认。'
   ].join('\n')
   return {
