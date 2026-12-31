@@ -31,7 +31,7 @@ function downloadArtifact(a: any) {
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)
-  URL.revokeObjectURL(url)
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 export default function TaskDetailPage() {
@@ -52,7 +52,7 @@ export default function TaskDetailPage() {
     try {
       const d = await api.get(`/tasks/${id}`)
       setDetail(d)
-      const ap = await api.get('/approvals')
+      const ap = await api.get(`/approvals?taskId=${encodeURIComponent(d.task.id)}`)
       setApprovals((ap.approvals || []).filter((x: any) => x.taskId === d.task.id))
     } catch (e: any) {
       setError(e.message || '加载任务失败')
@@ -60,6 +60,10 @@ export default function TaskDetailPage() {
       setLoading(false)
     }
   }
+
+  useEffect(() => {
+    dispatch(bumpRefresh())
+  }, [id, dispatch])
 
   useEffect(() => {
     setLoading(true)
@@ -146,7 +150,16 @@ export default function TaskDetailPage() {
   const constraints = task.constraints || []
   const resources = task.resources || {}
   const resp = task.responsibility || {}
-  const canCancel = ['pending', 'awaiting_approval'].includes(task.status)
+  const elevated = ['manager', 'itot', 'admin'].includes(user?.role || '')
+  const isOwner = task.userId === user?.id
+  const canManage = isOwner || elevated
+  const canCancel = canManage && ['pending', 'awaiting_approval'].includes(task.status)
+  const canRun = canManage && ['pending', 'failed'].includes(task.status)
+  const canSign = (a: any) => {
+    const byType = a.type === '8d_report' ? ['quality', 'manager', 'itot', 'admin'].includes(user?.role || '') : canManage
+    return byType && !a.signedBy && !a.archived && ['待签署', '待确认', '待审批', '已生成'].includes(a.status)
+  }
+  const canArchive = (a: any) => canManage && !a.archived
 
   return (
     <div className="page-wrap">
@@ -173,14 +186,21 @@ export default function TaskDetailPage() {
                 <Button icon={<StopOutlined />}>取消任务</Button>
               </Popconfirm>
             ) : null}
-            <Button
-              type="primary"
-              icon={task.status === 'pending' ? <PlayCircleOutlined /> : <RedoOutlined />}
-              loading={running}
-              onClick={() => execute()}
-            >
-              {task.status === 'pending' ? '执行任务' : task.status === 'running' ? '执行中…' : '重新执行'}
-            </Button>
+            {canRun ? (
+              <Button
+                type="primary"
+                icon={task.status === 'pending' ? <PlayCircleOutlined /> : <RedoOutlined />}
+                loading={running}
+                disabled={running}
+                onClick={() => execute()}
+              >
+                {task.status === 'pending' ? '执行任务' : '重新执行'}
+              </Button>
+            ) : task.status === 'running' ? (
+              <Button type="primary" loading disabled>
+                执行中…
+              </Button>
+            ) : null}
           </>
         }
       />
@@ -342,21 +362,23 @@ export default function TaskDetailPage() {
 
             <div style={{ marginTop: 14, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
               <div className="wb-subtle" style={{ marginBottom: 6 }}>
-                继续对话：输入补充指令或问题，将基于该任务单与指令重新执行任务链路（写操作仍需审批）
+                {canRun
+                  ? '继续对话：输入补充指令或问题，将基于该任务单与指令重新执行任务链路（写操作仍需审批）'
+                  : '当前任务状态不支持继续执行；待审批任务请先到审批中心处理，已完成/已取消任务不可再次执行。'}
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <Input.TextArea
                   rows={2}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
-                  placeholder="例如：请重点核对轴承温度趋势，并说明是否需要立即停机"
-                  disabled={running}
+                  placeholder={canRun ? '例如：请重点核对轴承温度趋势，并说明是否需要立即停机' : '当前状态不可继续执行'}
+                  disabled={running || !canRun}
                 />
                 <Button
                   type="primary"
                   icon={<SendOutlined />}
                   loading={running}
-                  disabled={!input.trim()}
+                  disabled={!canRun || !input.trim() || running}
                   onClick={() => execute(input.trim())}
                 >
                   发送并执行
@@ -435,12 +457,12 @@ export default function TaskDetailPage() {
                       <Button size="small" type="link" icon={<DownloadOutlined />} onClick={() => downloadArtifact(a)} style={{ paddingInline: 4 }}>
                         下载
                       </Button>
-                      {['待签署', '待确认', '待审批', '已生成'].includes(a.status) && !a.signedBy ? (
+                      {canSign(a) ? (
                         <Button size="small" type="link" onClick={() => signArtifact(a)} style={{ paddingInline: 4 }}>
                           签署
                         </Button>
                       ) : null}
-                      {!a.archived ? (
+                      {canArchive(a) ? (
                         <Button size="small" type="link" onClick={() => archiveArtifact(a)} style={{ paddingInline: 4 }}>
                           归档
                         </Button>
@@ -476,12 +498,12 @@ export default function TaskDetailPage() {
                 <Button key="download" icon={<DownloadOutlined />} onClick={() => downloadArtifact(previewArtifact)}>
                   下载 JSON
                 </Button>,
-                ['待签署', '待确认', '待审批', '已生成'].includes(previewArtifact.status) && !previewArtifact.signedBy ? (
+                canSign(previewArtifact) ? (
                   <Button key="sign" type="primary" onClick={() => signArtifact(previewArtifact)}>
                     签署
                   </Button>
                 ) : null,
-                !previewArtifact.archived ? (
+                canArchive(previewArtifact) ? (
                   <Button key="archive" onClick={() => archiveArtifact(previewArtifact)}>
                     归档
                   </Button>

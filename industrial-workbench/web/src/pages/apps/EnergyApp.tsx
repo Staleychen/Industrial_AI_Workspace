@@ -4,14 +4,12 @@ import { Alert, Button, Table, Tag } from 'antd'
 import { message } from '../../utils/feedback'
 import { PlayCircleOutlined } from '@ant-design/icons'
 import { api } from '../../api/client'
-import { useWorkspace } from '../../api/hooks'
 import { Loading, StatCard } from '../../components/common'
 import EChart from '../../components/Charts'
 import ArtifactList from '../../components/ArtifactList'
 
-export default function EnergyApp() {
+export default function EnergyApp({ ws, loading = false, reload = () => undefined }: any = {}) {
   const navigate = useNavigate()
-  const { ws, loading, reload } = useWorkspace('energy')
   const [running, setRunning] = useState(false)
   const records = ws?.records || []
   const analysis = ws?.analysis || {}
@@ -44,7 +42,7 @@ export default function EnergyApp() {
     () => ({
       grid: { left: 50, right: 20, top: 28, bottom: 30, containLabel: true },
       tooltip: { trigger: 'axis', valueFormatter: (v: any) => `${v}%` },
-      xAxis: { type: 'category', data: (analysis.lineSummary || []).map((l: any) => `${l.line}·${l.line}`), axisLabel: { fontSize: 11 } },
+      xAxis: { type: 'category', data: (analysis.lineSummary || []).map((l: any) => `${l.line}`), axisLabel: { fontSize: 11 } },
       yAxis: { type: 'value', name: '偏差 %' },
       series: [
         {

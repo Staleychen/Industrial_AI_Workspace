@@ -8,7 +8,9 @@ import {
   FileDoneOutlined,
   PlusOutlined,
   ThunderboltOutlined,
-  WarningOutlined
+  WarningOutlined,
+  RobotOutlined,
+  RocketOutlined
 } from '@ant-design/icons'
 import { api } from '../api/client'
 import { useAppSelector, useAppDispatch, bumpRefresh } from '../store'
@@ -33,7 +35,7 @@ export default function WorkbenchPage() {
     setLoading(true)
     setError('')
     api
-      .get('/workbench', { userId: user.id })
+      .get('/workbench')
       .then((res) => setData(res))
       .catch((e) => setError(e.message || '加载失败'))
       .finally(() => setLoading(false))
@@ -73,7 +75,10 @@ export default function WorkbenchPage() {
         description={`${user.roleName} · ${user.dept} · 当前工厂：${data.user.siteId === 'site-1' ? '苏州一号工厂' : data.user.siteId}。以任务单为核心对象，围绕“任务单—上下文—技能—工具—审批—回执—复盘”完成闭环。`}
         extra={
           <>
-            <Button icon={<PlusOutlined />} type="primary" onClick={() => navigate('/tasks/new')}>
+            <Button icon={<RobotOutlined />} type="primary" onClick={() => navigate('/hub')}>
+              超级智能体中枢
+            </Button>
+            <Button icon={<PlusOutlined />} onClick={() => navigate('/tasks/new')}>
               新建任务单
             </Button>
             <Button icon={<ThunderboltOutlined />} onClick={() => navigate('/tasks')}>
@@ -83,12 +88,32 @@ export default function WorkbenchPage() {
         }
       />
 
+      <div className="wb-card hub-entry-banner" style={{ marginBottom: 16 }}>
+        <div className="wb-flex-between" style={{ gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
+          <div style={{ flex: 1, minWidth: 280 }}>
+            <div className="wb-flex" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <span className="hub-title-badge"><RobotOutlined /></span>
+              <strong style={{ fontSize: 16 }}>超级智能体中枢 · 万物皆插件</strong>
+              <Tag color="purple" style={{ marginInlineEnd: 0 }}>一个底座 · 自然语言完成一切</Tag>
+            </div>
+            <div className="wb-muted" style={{ fontSize: 12.8, marginTop: 6, lineHeight: 1.8 }}>
+              用自然语言对话即可：<b>创建并上架技能 → 生成智能体 → 生成应用并挂载到应用中心/工作台 → 跨多个企业系统完成任务</b>。
+              底座已注册 {(data.hubCounts?.systems ?? 11)} 套系统、{(data.hubCounts?.tools ?? 12)} 个工具、{(data.hubCounts?.skills ?? '—')} 个技能、{(data.hubCounts?.agents ?? '—')} 个智能体、{(data.hubCounts?.apps ?? '—')} 个应用（AI 生成 {(data.hubCounts?.customApps ?? 0)} 个 / 已挂载 {(data.hubCounts?.mountedCustomApps ?? 0)} 个）。
+            </div>
+          </div>
+          <div className="wb-flex" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <Button type="primary" size="large" icon={<RobotOutlined />} onClick={() => navigate('/hub')}>进入超级智能体中枢</Button>
+            <Button size="large" icon={<RocketOutlined />} onClick={() => navigate(`/hub?prompt=${encodeURIComponent('帮我做一个设备点检应用，能查 CMMS 工单、点检记录、设备台账和备件库存，并挂载到工作台')}`)}>试试：生成设备点检应用</Button>
+          </div>
+        </div>
+      </div>
+
       <div className="wb-card" style={{ padding: '12px 16px', marginBottom: 16, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
         <div style={{ fontWeight: 600, fontSize: 13.5 }}>快速发起任务</div>
         <input
           value={quickText}
           onChange={(e) => setQuickText(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && openQuickTask()}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !(e.nativeEvent as any).isComposing && (e.nativeEvent as any).keyCode !== 229) openQuickTask() }}
           placeholder="描述你要解决的问题，例如：M-101 振动升高诊断与检修方案"
           style={{
             flex: 1,
@@ -164,7 +189,7 @@ export default function WorkbenchPage() {
                         fontSize: 15
                       }}
                     >
-                      <AppIcon name={a.key} />
+                      <AppIcon name={a.icon || a.key} />
                     </div>
                     <span style={{ fontWeight: 600, fontSize: 13 }}>{a.name}</span>
                   </div>

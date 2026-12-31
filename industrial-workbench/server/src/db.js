@@ -42,7 +42,21 @@ CREATE TABLE IF NOT EXISTS sites (
 );
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY, name TEXT, role TEXT, role_name TEXT, title TEXT, dept TEXT, site_id TEXT,
-  color TEXT, permissions TEXT, description TEXT, status TEXT, created_at TEXT, updated_at TEXT
+  color TEXT, permissions TEXT, description TEXT, status TEXT, created_at TEXT, updated_at TEXT,
+  password_hash TEXT, password_changed_at TEXT, must_change_password INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS user_sessions (
+  id TEXT PRIMARY KEY, user_id TEXT, token_hash TEXT NOT NULL UNIQUE, created_at TEXT, expires_at TEXT,
+  last_seen_at TEXT, revoked_at TEXT, ip TEXT, user_agent TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions (user_id);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_expires ON user_sessions (expires_at);
+CREATE TABLE IF NOT EXISTS audit_chain_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1), total INTEGER NOT NULL DEFAULT 0, last_seq INTEGER, last_hash TEXT,
+  key_version INTEGER NOT NULL DEFAULT 1, updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  id TEXT PRIMARY KEY, applied_at TEXT
 );
 CREATE TABLE IF NOT EXISTS tasks (
   id TEXT PRIMARY KEY, code TEXT, title TEXT, scenario_key TEXT, user_id TEXT, role TEXT, site_id TEXT,
@@ -159,7 +173,8 @@ CREATE TABLE IF NOT EXISTS material_kits (
 );
 CREATE TABLE IF NOT EXISTS work_orders (
   id TEXT PRIMARY KEY, code TEXT, equipment_id TEXT, title TEXT, type TEXT, status TEXT,
-  priority TEXT, assignee TEXT, created_at TEXT, source_task_id TEXT, approval_id TEXT, detail_json TEXT
+  priority TEXT, assignee TEXT, created_at TEXT, source_task_id TEXT, approval_id TEXT, detail_json TEXT,
+  idempotency_key TEXT
 );
 CREATE TABLE IF NOT EXISTS audit_logs (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT, ts TEXT, actor_id TEXT, actor_name TEXT,
@@ -213,6 +228,17 @@ CREATE TABLE IF NOT EXISTS system_qa_runs (
   routed_model_code TEXT, systems_json TEXT, trace_json TEXT, usage_json TEXT,
   rounds INTEGER, duration_ms INTEGER, created_by TEXT, created_at TEXT
 );
+CREATE TABLE IF NOT EXISTS custom_apps (
+  id TEXT PRIMARY KEY, key TEXT UNIQUE, name TEXT, description TEXT, manifest_json TEXT,
+  status TEXT, mounted INTEGER DEFAULT 0, source_prompt TEXT, created_by TEXT, created_by_name TEXT,
+  created_at TEXT, updated_at TEXT, mounted_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_custom_apps_status ON custom_apps (status, mounted);
+CREATE TABLE IF NOT EXISTS hub_drafts (
+  id TEXT PRIMARY KEY, user_id TEXT, session_id TEXT, kind TEXT, title TEXT, prompt TEXT,
+  draft_json TEXT, status TEXT, result_json TEXT, created_at TEXT, updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_hub_drafts_pending ON hub_drafts (session_id, user_id, status);
 `
 
 function ensureColumn(db, table, column, definition) {
@@ -231,8 +257,16 @@ export function migrate(db) {
     ['creator_id', 'TEXT'], ['creator_name', 'TEXT'], ['source', 'TEXT'], ['created_at', 'TEXT'], ['updated_at', 'TEXT'], ['published_at', 'TEXT']
   ]) ensureColumn(db, 'agents', col, def)
   ensureColumn(db, 'chat_sessions', 'agent_id', 'TEXT')
-  for (const [col, def] of [['status', 'TEXT'], ['created_at', 'TEXT'], ['updated_at', 'TEXT']]) ensureColumn(db, 'users', col, def)
+  ensureColumn(db, 'work_orders', 'idempotency_key', 'TEXT')
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_work_orders_idem ON work_orders (idempotency_key) WHERE idempotency_key IS NOT NULL AND idempotency_key <> ''")
+  for (const [col, def] of [
+    ['status', 'TEXT'], ['created_at', 'TEXT'], ['updated_at', 'TEXT'],
+    ['password_hash', 'TEXT'], ['password_changed_at', 'TEXT'], ['must_change_password', 'INTEGER DEFAULT 0']
+  ]) ensureColumn(db, 'users', col, def)
   db.exec("UPDATE skills SET status = CASE WHEN lifecycle = '已发布' THEN '已上架' ELSE '未上架' END WHERE status IS NULL OR status = ''")
+  db.prepare("UPDATE skills SET published_at = COALESCE(published_at, ?) WHERE lifecycle = '已发布' AND (published_at IS NULL OR published_at = '')").run('2026-12-28T00:00:00.000Z')
+  // 首次登录不强制改密：旧库遗留标记统一清零，避免与登录响应/文档不一致
+  db.exec('UPDATE users SET must_change_password = 0 WHERE COALESCE(must_change_password, 0) <> 0')
   db.exec("UPDATE skills SET source = '内置' WHERE source IS NULL OR source = ''")
   // 为既有数据库中的内置智能体补齐对话人设（不改动用户已配置的字段）
   const seedTs = '2026-12-28T00:00:00.000Z'
@@ -269,14 +303,71 @@ export function migrate(db) {
   }
   // 历史数据中的旧平台名称（内置智能体创建者）统一为更名后的平台名
   db.prepare("UPDATE agents SET creator_name = ? WHERE source = '内置' AND (creator_name IS NULL OR creator_name IN ('工业 AI 工作台', '工业AI工作台'))").run(PLATFORM_NAME)
+
+  // 一次性迁移：旧版 llm_enabled 默认 false 且从未生效；升级为 true（需配置 LLM_BASE_URL 才真正调用），之后管理员显式关闭将被尊重
+  const llmMigrated = db.prepare("SELECT id FROM schema_migrations WHERE id = 'llm_enabled_default_true_v1'").get()
+  if (!llmMigrated) {
+    try {
+      const hasSettings = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'settings'").get()
+      if (hasSettings) {
+        db.prepare("UPDATE settings SET value = 'true', description = ? WHERE key = 'llm_enabled' AND value = 'false'").run('是否启用外部 OpenAI 兼容模型（需配置 LLM_BASE_URL；关闭时不发起任何外部模型请求）')
+      }
+      db.prepare("INSERT OR IGNORE INTO schema_migrations (id, applied_at) VALUES ('llm_enabled_default_true_v1', ?)").run(seedTs)
+    } catch {
+      // ignore on partially initialized databases
+    }
+  }
 }
 
 export function openDb(dbPath = DEFAULT_DB_PATH) {
   if (dbPath !== ':memory:') fs.mkdirSync(path.dirname(dbPath), { recursive: true })
   const db = new DatabaseSync(dbPath)
+  try {
+    db.__wbPath = dbPath
+  } catch {
+    // ignore if driver object is not extensible
+  }
   db.exec('PRAGMA journal_mode = WAL;')
+  db.exec('PRAGMA busy_timeout = 5000;')
+  db.exec('PRAGMA synchronous = NORMAL;')
   migrate(db)
   return db
+}
+
+let savepointSeq = 0
+export function withSavepoint(db, fn, prefix = 'sp') {
+  const name = `${prefix}_${++savepointSeq}`
+  const depth = Number(db.__wbSpDepth || 0)
+  db.__wbSpDepth = depth + 1
+  db.exec(`SAVEPOINT ${name}`)
+  try {
+    const result = fn()
+    db.exec(`RELEASE ${name}`)
+    db.__wbSpDepth = depth
+    if (depth === 0) {
+      db.__wbAnchorDirty = null
+      try {
+        db.__wbOnCommit?.()
+      } catch {
+        // ignore anchor file flush error; DB anchor still authoritative
+      }
+      db.__wbOnCommit = null
+    }
+    return result
+  } catch (e) {
+    try {
+      db.exec(`ROLLBACK TO ${name}`)
+      db.exec(`RELEASE ${name}`)
+    } catch {
+      // ignore rollback errors
+    }
+    db.__wbSpDepth = depth
+    if (depth === 0) {
+      db.__wbAnchorDirty = null
+      db.__wbOnCommit = null
+    }
+    throw e
+  }
 }
 
 export function rows(db, sql, ...params) {

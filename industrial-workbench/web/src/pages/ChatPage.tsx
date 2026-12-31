@@ -23,6 +23,7 @@ import { StepsList } from '../components/ExecutionSteps'
 import CitationList from '../components/CitationList'
 import ArtifactViewer, { ARTIFACT_TYPE_LABEL } from '../components/ArtifactViewer'
 import SystemQaPanel from '../components/SystemQaPanel'
+import HubCards from '../components/HubCards'
 
 const SCENARIO_LABEL: Record<string, string> = {
   equipment: '设备点检与检修',
@@ -154,7 +155,8 @@ function AssistantMessageView({
   typingActive,
   onPreview,
   onOpenTask,
-  onOpenApprovals
+  onOpenApprovals,
+  onHubChanged
 }: {
   m: any
   displayContent: string
@@ -162,6 +164,7 @@ function AssistantMessageView({
   onPreview: (id: string) => void
   onOpenTask: (id: string) => void
   onOpenApprovals: () => void
+  onHubChanged: () => void
 }) {
   const scenarioName = m.meta?.scenarioName || (m.scenarioKey ? SCENARIO_LABEL[m.scenarioKey] : null)
   const showRich = !typingActive
@@ -181,6 +184,7 @@ function AssistantMessageView({
           <MarkdownView content={displayContent} />
           {typingActive ? <span className="chat-caret" /> : null}
         </div>
+        {showRich && m.meta?.intentType === 'hub' ? <HubCards hub={m.meta} onChanged={onHubChanged} /> : null}
         {showRich && m.steps?.length ? <StepsBlock steps={m.steps} /> : null}
         {showRich && m.citations?.length ? <CitationsBlock citations={m.citations} /> : null}
         {showRich && m.artifacts?.length ? (
@@ -252,6 +256,21 @@ export default function ChatPage() {
   const [agentInfo, setAgentInfo] = useState<any>(null)
   const [pendingAgentId, setPendingAgentId] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
+  const loadTokenRef = useRef(0)
+
+  const setParams = (patch: Record<string, string | undefined>) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        Object.entries(patch).forEach(([k, v]) => {
+          if (v === undefined || v === '') next.delete(k)
+          else next.set(k, v)
+        })
+        return next
+      },
+      { replace: true }
+    )
+  }
 
   const refreshSessions = async () => {
     try {
@@ -263,33 +282,38 @@ export default function ChatPage() {
   }
 
   const loadSession = async (id: string) => {
+    const token = ++loadTokenRef.current
     setTyping(null)
     setSendError('')
     setDetailLoading(true)
     try {
       const res = await api.get(`/chat/sessions/${id}`)
+      if (token !== loadTokenRef.current) return
       setSessionId(id)
       setMessages(res.messages || [])
       setPendingAgentId('')
+      setScenarioKey('auto')
+      setModelCode('auto')
       if (res.session?.agentId) {
         try {
           const a = await api.get(`/agents/${res.session.agentId}`)
-          setAgentInfo(a.agent)
+          if (token === loadTokenRef.current) setAgentInfo(a.agent || null)
         } catch {
-          setAgentInfo(null)
+          if (token === loadTokenRef.current) setAgentInfo(null)
         }
       } else {
         setAgentInfo(null)
       }
-      setSearchParams({ session: id }, { replace: true })
+      setParams({ session: id, agent: undefined })
     } catch (e: any) {
+      if (token !== loadTokenRef.current) return
       setSessionId('')
       setMessages([])
       setAgentInfo(null)
-      setSearchParams({}, { replace: true })
+      setParams({ session: undefined })
       message.error(e.message || '加载会话失败')
     } finally {
-      setDetailLoading(false)
+      if (token === loadTokenRef.current) setDetailLoading(false)
     }
   }
 
@@ -303,6 +327,8 @@ export default function ChatPage() {
     setMessages([])
     setAgentInfo(null)
     setPendingAgentId('')
+    setScenarioKey('auto')
+    setModelCode('auto')
     setQaMode(searchParams.get('qa') === '1')
     const init = async () => {
       try {
@@ -316,34 +342,46 @@ export default function ChatPage() {
           setPendingAgentId(agentParam)
           try {
             const a = await api.get(`/agents/${agentParam}`)
-            if (!cancelled) setAgentInfo(a.agent)
+            if (cancelled) return
+            if (a.agent?.status === '已下线') {
+              setAgentInfo(null)
+              setPendingAgentId('')
+              message.warning('该智能体已下线，请先上线后再使用')
+            } else {
+              setAgentInfo(a.agent)
+            }
           } catch {
-            if (!cancelled) setAgentInfo(null)
+            if (!cancelled) {
+              setAgentInfo(null)
+              setPendingAgentId('')
+              message.error('智能体不存在或加载失败')
+            }
           }
           return
         }
         if (searchParams.get('qa') === '1') return
         const wanted = searchParams.get('session') || list[0]?.id || ''
         if (!wanted) return
+        const token = ++loadTokenRef.current
         setDetailLoading(true)
         try {
           const detail = await api.get(`/chat/sessions/${wanted}`)
-          if (cancelled) return
+          if (cancelled || token !== loadTokenRef.current) return
           setSessionId(wanted)
           setMessages(detail.messages || [])
           if (detail.session?.agentId) {
             try {
               const a = await api.get(`/agents/${detail.session.agentId}`)
-              if (!cancelled) setAgentInfo(a.agent)
+              if (!cancelled && token === loadTokenRef.current) setAgentInfo(a.agent)
             } catch {
               // ignore
             }
           }
-          setSearchParams({ session: wanted }, { replace: true })
+          setParams({ session: wanted, agent: undefined })
         } catch {
-          if (!cancelled) setSearchParams({}, { replace: true })
+          if (!cancelled && token === loadTokenRef.current) setParams({ session: undefined })
         } finally {
-          if (!cancelled) setDetailLoading(false)
+          if (!cancelled && token === loadTokenRef.current) setDetailLoading(false)
         }
       } catch {
         // ignore
@@ -354,9 +392,15 @@ export default function ChatPage() {
     api.get('/chat/suggestions').then((r) => setSuggestions(r.suggestions || DEFAULT_SUGGESTIONS)).catch(() => {})
     return () => {
       cancelled = true
+      loadTokenRef.current += 1
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id])
+
+  // URL 作为 QA 模式的单一事实源（同一路由内导航也会同步）
+  useEffect(() => {
+    setQaMode(searchParams.get('qa') === '1')
+  }, [searchParams])
 
   // 重新打开页面 / 切换会话时，如会话绑定智能体但智能体信息缺失则补加载
   useEffect(() => {
@@ -399,6 +443,8 @@ export default function ChatPage() {
       message.warning('正在执行中，请稍候…')
       return
     }
+    loadTokenRef.current += 1
+    setDetailLoading(false)
     setSessionId('')
     setMessages([])
     setTyping(null)
@@ -406,19 +452,23 @@ export default function ChatPage() {
     setPendingUser(null)
     setAgentInfo(null)
     setPendingAgentId('')
+    setScenarioKey('auto')
+    setModelCode('auto')
     setQaMode(false)
-    setSearchParams({}, { replace: true })
+    setParams({ qa: undefined, session: undefined, agent: undefined })
   }
 
   const enterQa = () => {
+    loadTokenRef.current += 1
+    setDetailLoading(false)
     setQaMode(true)
     setTyping(null)
-    setSearchParams({ qa: '1' }, { replace: true })
+    setParams({ qa: '1', session: undefined, agent: undefined })
   }
 
   const exitQa = () => {
     setQaMode(false)
-    setSearchParams(sessionId ? { session: sessionId } : {}, { replace: true })
+    setParams({ qa: undefined, session: sessionId || undefined, agent: undefined })
   }
 
   const selectSession = async (id: string) => {
@@ -438,7 +488,7 @@ export default function ChatPage() {
         setSessionId('')
         setMessages([])
         setTyping(null)
-        setSearchParams({}, { replace: true })
+        setParams({ session: undefined })
       }
       await refreshSessions()
     } catch (e: any) {
@@ -448,7 +498,7 @@ export default function ChatPage() {
 
   const send = async (rawText?: string) => {
     const text = (rawText ?? input).trim()
-    if (!text || sending) return
+    if (!text || sending || detailLoading) return
     if (!rawText) setInput('')
     setSendError('')
     setTyping(null)
@@ -463,11 +513,12 @@ export default function ChatPage() {
         })
         sid = created.session.id
         setSessionId(sid)
-        setSearchParams({ session: sid }, { replace: true })
+        setParams({ session: sid, agent: undefined })
+        refreshSessions()
       }
       const res = await api.post(`/chat/sessions/${sid}/messages`, {
         content: text,
-        scenarioKey,
+        scenarioKey: agentInfo ? 'auto' : scenarioKey,
         modelCode
       })
       setMessages(res.messages || [])
@@ -479,10 +530,20 @@ export default function ChatPage() {
       setPendingUser(null)
       setSendError(e.message || '发送失败，请稍后重试')
       if (!rawText) setInput(text)
+      refreshSessions()
       message.error(e.message || '发送失败')
     } finally {
       setSending(false)
     }
+  }
+
+  const reloadCurrentSession = async () => {
+    if (!sessionId) return
+    try {
+      const res = await api.get(`/chat/sessions/${sessionId}`)
+      setMessages(res.messages || [])
+    } catch { /* ignore */ }
+    refreshSessions()
   }
 
   const openArtifact = async (artifactId: string) => {
@@ -495,7 +556,7 @@ export default function ChatPage() {
   }
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && (e.nativeEvent as any).keyCode !== 229) {
       e.preventDefault()
       send()
     }
@@ -506,7 +567,7 @@ export default function ChatPage() {
     { value: 'auto', label: '自动模型路由' },
     ...models.map((m: any) => ({ value: m.code, label: `${m.name}（${m.dataLevel}）` }))
   ]
-  const showWelcome = !detailLoading && messages.length === 0 && !pendingUser && !sending
+  const showWelcome = !detailLoading && messages.length === 0 && !pendingUser && !sending && !sendError
   const agentSkills: string[] = agentInfo?.skillNames || []
 
   if (qaMode) {
@@ -589,6 +650,7 @@ export default function ChatPage() {
           </div>
           <div className="wb-flex" style={{ flexWrap: 'wrap' }}>
             <span className="wb-subtle">像 Codex 一样对话：描述问题即可自动执行任务闭环</span>
+            <Button size="small" icon={<RobotOutlined />} onClick={() => navigate('/hub')}>超级智能体中枢</Button>
             <Button size="small" icon={<DatabaseOutlined />} onClick={enterQa}>跨系统数据问答</Button>
           </div>
         </div>
@@ -691,6 +753,7 @@ export default function ChatPage() {
                     onPreview={openArtifact}
                     onOpenTask={(id) => navigate(`/tasks/${id}`)}
                     onOpenApprovals={() => navigate('/approvals')}
+                    onHubChanged={reloadCurrentSession}
                   />
                 )
               })}
@@ -752,7 +815,7 @@ export default function ChatPage() {
                     onChange={setScenarioKey}
                     options={SCENARIO_OPTIONS}
                     style={{ width: 170 }}
-                    disabled={sending}
+                    disabled={sending || detailLoading}
                   />
                   <Select
                     size="small"
@@ -760,7 +823,7 @@ export default function ChatPage() {
                     onChange={setModelCode}
                     options={modelOptions}
                     style={{ width: 230 }}
-                    disabled={sending}
+                    disabled={sending || detailLoading}
                   />
                   <span className="wb-subtle">默认自动识别场景并路由模型</span>
                 </>
@@ -771,9 +834,9 @@ export default function ChatPage() {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={onKeyDown}
-                placeholder="描述现场问题或输入指令，例如：诊断 M-101 振动升高并生成工单草案"
                 autoSize={{ minRows: 2, maxRows: 8 }}
-                disabled={sending}
+                disabled={sending || detailLoading}
+                placeholder={detailLoading ? '正在加载会话…' : '描述现场问题或输入指令，例如：诊断 M-101 振动升高并生成工单草案'}
                 variant="borderless"
                 style={{ padding: 0, fontSize: 14, lineHeight: 1.6, background: 'transparent' }}
               />
@@ -783,7 +846,7 @@ export default function ChatPage() {
                 size="large"
                 icon={<ArrowUpOutlined />}
                 loading={sending}
-                disabled={!input.trim() || sending}
+                disabled={!input.trim() || sending || detailLoading}
                 onClick={() => send()}
               />
             </div>

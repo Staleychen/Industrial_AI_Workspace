@@ -86,7 +86,14 @@ test('对话查询意图：帮助、待办、任务、报警与知识库兜底',
   const pending = await handleChatMessage(db, { sessionId: session.id, userId: user.id, content: '我的待办审批有哪些？' })
   const pendingMsg = pending.messages[pending.messages.length - 1]
   assert.equal(pendingMsg.meta.kind, 'approvals')
-  assert.match(pendingMsg.content, /AP-20261227-001/)
+  assert.match(pendingMsg.content, /没有由你审批的待办事项|职责分离/)
+  // 具备审批权限的厂长可看到可审批待办
+  const manager = one(db, "SELECT * FROM users WHERE id = 'u_manager'")
+  const managerSession = createChatSession(db, { userId: manager.id })
+  const pendingM = await handleChatMessage(db, { sessionId: managerSession.id, userId: manager.id, content: '我的待办审批有哪些？' })
+  const pendingMMsg = pendingM.messages[pendingM.messages.length - 1]
+  assert.equal(pendingMMsg.meta.kind, 'approvals')
+  assert.match(pendingMMsg.content, /AP-20261227-001/)
 
   const tasks = await handleChatMessage(db, { sessionId: session.id, userId: user.id, content: '我的任务列表' })
   const tasksMsg = tasks.messages[tasks.messages.length - 1]

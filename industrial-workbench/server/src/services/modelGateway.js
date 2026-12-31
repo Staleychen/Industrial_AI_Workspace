@@ -11,17 +11,26 @@ const SCENARIO_ROUTE = {
   design: { code: 'industrial-private-72b', dataLevel: '敏感', reason: '研发设计数据敏感，使用厂内私有模型' }
 }
 
+const DATA_LEVEL_RANK = { 公开: 0, 内部: 1, 敏感: 2, 机密: 3 }
+
 export function routeModel(db, { scenarioKey, requestedCode }) {
   let model = null
   let reason = ''
+  const route = SCENARIO_ROUTE[scenarioKey] || SCENARIO_ROUTE.equipment
+  const requiredRank = DATA_LEVEL_RANK[route.dataLevel] ?? 2
   if (requestedCode && requestedCode !== 'auto') {
-    model = one(db, 'SELECT * FROM models WHERE code = ?', requestedCode)
-    reason = `任务指定模型 ${requestedCode}`
+    const requested = one(db, 'SELECT * FROM models WHERE code = ?', requestedCode)
+    const requestedRank = DATA_LEVEL_RANK[requested?.data_level] ?? -1
+    if (requested && requestedRank >= requiredRank) {
+      model = requested
+      reason = `任务指定模型 ${requestedCode}`
+    } else if (requested) {
+      reason = `指定模型 ${requestedCode} 数据等级（${requested.data_level || '未知'}）低于场景要求（${route.dataLevel}），已拒绝并自动路由`
+    }
   }
   if (!model) {
-    const route = SCENARIO_ROUTE[scenarioKey] || SCENARIO_ROUTE.equipment
     model = one(db, 'SELECT * FROM models WHERE code = ?', route.code)
-    reason = route.reason
+    reason = reason || route.reason
   }
   if (!model || !model.enabled) {
     model = one(db, 'SELECT * FROM models WHERE enabled = 1 ORDER BY latency_ms ASC LIMIT 1')
@@ -30,21 +39,50 @@ export function routeModel(db, { scenarioKey, requestedCode }) {
   return { model, reason, routeReason: reason }
 }
 
-export function externalLlmConfig() {
+export function llmEnabled(db = null) {
+  if (!db) return true
+  try {
+    const row = one(db, "SELECT value FROM settings WHERE key = 'llm_enabled'")
+    if (!row) return true
+    return !['false', '0', 'off', 'no', 'disabled'].includes(String(row.value ?? '').trim().toLowerCase())
+  } catch {
+    return false
+  }
+}
+
+export function externalLlmConfig(db = null) {
   const baseUrl = process.env.LLM_BASE_URL
   const apiKey = process.env.LLM_API_KEY
   const model = process.env.LLM_MODEL
   if (!baseUrl || !model) return null
+  if (db && !llmEnabled(db)) return null
   return { baseUrl, apiKey, model }
 }
 
+const DISPATCH_ALIAS = {
+  equipment_overhaul: 'equipment',
+  quality_trace: 'quality',
+  kitting_delivery: 'kitting',
+  energy_ops: 'energy',
+  change_impact: 'design',
+  safety_compliance: 'safety'
+}
+
+export function isSensitiveScenario(scenarioKey) {
+  const key = DISPATCH_ALIAS[scenarioKey] || scenarioKey
+  const route = SCENARIO_ROUTE[key]
+  return Boolean(route && ['敏感', '机密'].includes(route.dataLevel))
+}
+
 // 可选：当配置了 OpenAI 兼容网关时，用真实模型生成额外解释；否则返回 null 由本地确定性模板接管
-export async function tryLlmEnhance({ system, prompt }) {
-  const cfg = externalLlmConfig()
+export async function tryLlmEnhance({ system, prompt, scenarioKey = null, db = null }) {
+  const cfg = externalLlmConfig(db)
   if (!cfg) return null
+  // 敏感/机密场景默认不向外部网关发送摘要；如需外发必须显式设置 ALLOW_SENSITIVE_LLM_EXPORT=true
+  if (scenarioKey && isSensitiveScenario(scenarioKey) && process.env.ALLOW_SENSITIVE_LLM_EXPORT !== 'true') return null
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 12000)
   try {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 12000)
     const res = await fetch(`${cfg.baseUrl.replace(/\/$/, '')}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {}) },
@@ -58,12 +96,15 @@ export async function tryLlmEnhance({ system, prompt }) {
       }),
       signal: controller.signal
     })
-    clearTimeout(timer)
     if (!res.ok) return null
-    const data = await res.json()
+    const text = await res.text()
+    if (!text || text.length > 200000) return null
+    const data = JSON.parse(text)
     return data?.choices?.[0]?.message?.content || null
   } catch {
     return null
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -71,19 +112,23 @@ export function estimateTokens(text) {
   return Math.max(20, Math.ceil(String(text || '').length / 1.8))
 }
 
-export function recordModelUsage(db, modelRow, tokensIn, tokensOut) {
+export function recordModelUsage(db, modelRow, tokensIn, tokensOut, siteId = null) {
   const totalTokens = tokensIn + tokensOut
   if (modelRow?.id) {
     db.prepare('UPDATE models SET used_tokens = COALESCE(used_tokens, 0) + ? WHERE id = ?').run(totalTokens, modelRow.id)
   }
+  const cost = (tokensIn / 1000) * (modelRow?.input_price || 0) + (tokensOut / 1000) * (modelRow?.output_price || 0)
   const quotas = rows(db, 'SELECT * FROM quotas')
-  quotas.forEach((q) => {
-    db.prepare('UPDATE quotas SET token_used = COALESCE(token_used, 0) + ?, task_used = COALESCE(task_used, 0) + 1, cost_used = COALESCE(cost_used, 0) + ? WHERE id = ?').run(
-      totalTokens,
-      0,
-      q.id
-    )
-  })
+  const siteQuotaId = siteId === 'site-2' ? 'q_site2' : siteId === 'site-1' ? 'q_site1' : null
+  quotas
+    .filter((q) => q.id === 'q_tenant' || (siteQuotaId && q.id === siteQuotaId))
+    .forEach((q) => {
+      db.prepare('UPDATE quotas SET token_used = COALESCE(token_used, 0) + ?, task_used = COALESCE(task_used, 0) + 1, cost_used = COALESCE(cost_used, 0) + ? WHERE id = ?').run(
+        totalTokens,
+        cost,
+        q.id
+      )
+    })
   return totalTokens
 }
 

@@ -1,72 +1,102 @@
 import { Router } from 'express'
-import { rows, one, parseJson, toJson, nowIso, updateRow, insertRow, uid, migrate, PLATFORM_NAME } from '../db.js'
+import { rows, one, parseJson, toJson, nowIso, updateRow, insertRow, uid, migrate, PLATFORM_NAME, withSavepoint } from '../db.js'
 import { seedAll } from '../seed/index.js'
 import { ROLES, TASK_STATUS, APPROVAL_STATUS, ACTION_LEVELS, SCENARIO_APPS, DATA_LEVELS } from '../constants.js'
 import {
-  hydrateTask, hydrateApproval, hydrateArtifact, hydrateMessage, hydrateScenario, hydrateEvaluation,
+  hydrateTask, hydrateApproval, hydrateArtifact, hydrateScenario, hydrateEvaluation,
   hydrateKnowledgeAsset, hydrateTerm
 } from '../services/serialize.js'
 import { appendAudit, verifyAuditChain } from '../services/audit.js'
 import { createApproval, decideApproval, listApprovals, HttpError } from '../services/approvalService.js'
 import { ensureSystemData } from '../services/systemHub.js'
-import { runTask, getTaskDetail, searchClauses } from '../services/taskEngine.js'
-import { createTaskRecord, taskWithMeta, getActor, actorFromUser, SCENARIO_DEFAULTS, asyncRoute } from './helpers.js'
-import { routeModel, externalLlmConfig } from '../services/modelGateway.js'
+import { runTask, getTaskDetail } from '../services/taskEngine.js'
+import { createTaskRecord, taskWithMeta, getActor, actorFromUser, userView, SCENARIO_DEFAULTS, asyncRoute } from './helpers.js'
+import { publicBootstrap } from './auth.js'
+import { canApproveApproval } from '../services/permissions.js'
+import { ensureUserPasswords, restoreSessionToken } from '../services/authService.js'
+import { externalLlmConfig } from '../services/modelGateway.js'
 import { summarizeProduction, round } from '../domain/kpi.js'
-import { genSeries, evaluateSensorSeries } from '../domain/timeseries.js'
 import { analyzeEnergy } from '../domain/energy.js'
 import { analyzeKitting } from '../domain/kitting.js'
 import { analyzeHazards, gradeQuiz } from '../domain/safety.js'
-
-function userView(u) {
-  if (!u) return null
-  const role = ROLES.find((r) => r.key === u.role)
-  return {
-    id: u.id, name: u.name, role: u.role, roleName: role?.name || u.role_name || u.role, shortRole: role?.short || u.role,
-    title: u.title, dept: u.dept, siteId: u.site_id, color: u.color, permissions: parseJson(u.permissions, []), description: u.description,
-    status: u.status || '启用', createdAt: u.created_at || null, updatedAt: u.updated_at || null, isSuperAdmin: u.role === 'admin'
-  }
-}
+import { generateAppDraft, createCustomApp, listCustomApps, getCustomAppWorkspace, setCustomAppMounted, deleteCustomApp, customAppCard, getCustomAppByKey, listPluginCatalog } from '../services/pluginHubService.js'
 
 export function apiRouter(db) {
   const r = Router()
+  const canManageTask = (actor, row) => Boolean(actor && row && (row.user_id === actor.id || ['manager', 'itot', 'admin'].includes(actor.role)))
+  const expireTaskApprovals = (taskRow, reason) => {
+    const ts = nowIso()
+    rows(db, "SELECT * FROM approvals WHERE task_id = ? AND status = 'pending'", taskRow.id).forEach((ap) => {
+      const tl = parseJson(ap.timeline_json, [])
+      tl.push({ ts, actor: '系统', action: '审批作废', note: reason })
+      updateRow(db, 'approvals', ap.id, { status: 'expired', timeline_json: toJson(tl), updated_at: ts })
+    })
+  }
 
   r.get('/health', (req, res) => res.json({ status: 'ok', service: 'industrial-workbench-server', time: nowIso() }))
 
   // 演示环境数据重置：清空全部业务表并重新写入种子数据（用于验收/演示复现；生产部署可设置 ENABLE_DEMO_RESET=false 关闭）
-  r.post('/dev/reset', (req, res) => {
-    if (process.env.ENABLE_DEMO_RESET === 'false') return res.status(403).json({ error: '演示数据重置已关闭' })
-    const tables = rows(db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").map((t) => t.name)
-    db.exec('PRAGMA foreign_keys = OFF;')
-    tables.forEach((name) => db.exec(`DROP TABLE IF EXISTS "${name}"`))
-    db.exec('PRAGMA foreign_keys = ON;')
-    migrate(db)
-    seedAll(db)
-    ensureSystemData(db)
-    res.json({ ok: true, seeded: true, time: nowIso(), tables: tables.length })
+  r.post('/dev/reset', (req, res, next) => {
+    try {
+      // 仅显式开启 ENABLE_DEMO_RESET=true 的测试/演示实例允许数据重置（默认 fail-closed）
+      const resetEnabled = process.env.ENABLE_DEMO_RESET === 'true'
+      if (!resetEnabled) return res.status(403).json({ error: '数据重置仅允许在测试/演示环境显式开启（ENABLE_DEMO_RESET=true）' })
+      const actor = getActor(req)
+      if (!actor) return res.status(401).json({ error: '请先登录' })
+      if (!['itot', 'admin'].includes(actor.role)) return res.status(403).json({ error: '仅 IT/OT 或超级管理员可重置演示数据' })
+      // 仅信任 TCP 对端地址，不受 TRUST_PROXY/X-Forwarded-For 影响，避免反代场景绕过本机限制
+      const ip = String(req.socket?.remoteAddress || '')
+      const isLocal = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip)
+      if (!isLocal && process.env.ALLOW_REMOTE_RESET !== 'true') return res.status(403).json({ error: '演示数据重置仅允许本机访问（可通过 ALLOW_REMOTE_RESET=true 显式放开）' })
+      const tables = rows(db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").map((t) => t.name)
+      db.exec('PRAGMA foreign_keys = OFF;')
+      try {
+        withSavepoint(db, () => {
+          tables.forEach((name) => db.exec(`DROP TABLE IF EXISTS "${name}"`))
+          migrate(db)
+          seedAll(db)
+        }, 'dev_reset')
+      } finally {
+        db.exec('PRAGMA foreign_keys = ON;')
+      }
+      ensureUserPasswords(db)
+      ensureSystemData(db)
+      if (req.authToken) restoreSessionToken(db, req.authToken, actor.id)
+      appendAudit(db, { actor: actorFromUser(actor), action: 'dev.reset', targetType: 'system', targetId: 'demo', detail: { tables: tables.length } })
+      res.json({ ok: true, seeded: true, time: nowIso(), tables: tables.length })
+    } catch (e) {
+      next(e)
+    }
   })
 
   // ============ 会话 / 启动数据 ============
   r.get('/bootstrap', (req, res) => {
+    const actor = getActor(req)
+    if (!actor) return res.json(publicBootstrap(db, req))
     const tenant = one(db, 'SELECT * FROM tenants LIMIT 1')
     const sites = rows(db, 'SELECT * FROM sites').map((s) => ({ id: s.id, name: s.name, type: s.type, parentId: s.parent_id, description: s.description }))
     const users = rows(db, "SELECT * FROM users WHERE COALESCE(status, '启用') != '停用' ORDER BY CASE WHEN role = 'admin' THEN 0 ELSE 1 END, rowid ASC").map(userView)
     const settings = rows(db, 'SELECT * FROM settings').map((s) => ({ key: s.key, value: s.value }))
+    const visibleApprovalPending = listApprovals(db, { status: 'pending' }).filter((a) => canApproveApproval(actor, a)).length
     const counts = {
       tasks: one(db, 'SELECT COUNT(*) AS c FROM tasks')?.c || 0,
-      approvalsPending: one(db, "SELECT COUNT(*) AS c FROM approvals WHERE status = 'pending'")?.c || 0,
+      approvalsPending: visibleApprovalPending,
       artifacts: one(db, 'SELECT COUNT(*) AS c FROM artifacts')?.c || 0,
       knowledge: one(db, 'SELECT COUNT(*) AS c FROM knowledge_assets')?.c || 0,
       skills: one(db, 'SELECT COUNT(*) AS c FROM skills')?.c || 0,
       agents: one(db, 'SELECT COUNT(*) AS c FROM agents')?.c || 0,
       connectors: one(db, 'SELECT COUNT(*) AS c FROM connectors')?.c || 0,
-      models: one(db, 'SELECT COUNT(*) AS c FROM models')?.c || 0
+      models: one(db, 'SELECT COUNT(*) AS c FROM models')?.c || 0,
+      customApps: one(db, 'SELECT COUNT(*) AS c FROM custom_apps WHERE mounted = 1')?.c || 0
     }
     res.json({
+      authenticated: true,
+      me: userView(actor),
       tenant, sites, users, roles: ROLES, taskStatus: TASK_STATUS, approvalStatus: APPROVAL_STATUS,
       actionLevels: ACTION_LEVELS, apps: SCENARIO_APPS, dataLevels: DATA_LEVELS, settings, counts,
       platformName: PLATFORM_NAME,
-      modelProvider: externalLlmConfig() ? 'openai-compatible' : 'local',
+      modelProvider: externalLlmConfig(db) ? 'openai-compatible' : 'local',
+      authMode: 'session',
       serverTime: nowIso()
     })
   })
@@ -77,15 +107,15 @@ export function apiRouter(db) {
 
   // ============ 工作台首页 ============
   r.get('/workbench', (req, res) => {
-    const rawUser = getActor(req, db) || one(db, 'SELECT * FROM users WHERE id = ?', 'u_equip')
+    const rawUser = getActor(req)
+    if (!rawUser) return res.status(401).json({ error: '请先登录' })
     const user = userView(rawUser)
     const allTasks = rows(db, 'SELECT * FROM tasks ORDER BY created_at DESC').map((t) => taskWithMeta(db, t))
     const myTasks = allTasks.filter((t) => t.userId === user.id)
     const roleTasks = allTasks.filter((t) => t.role === user.role)
-    const visibleTasks = myTasks.length ? [...myTasks, ...roleTasks.filter((t) => t.id !== myTasks[0]?.id && !myTasks.some((m) => m.id === t.id))] : roleTasks
+    const visibleTasks = [...myTasks, ...roleTasks.filter((t) => !myTasks.some((m) => m.id === t.id))]
     const pendingApprovals = listApprovals(db, { status: 'pending' })
-    const canApprove = (approval) => ['manager', 'itot', 'admin'].includes(user.role) || user.role === approval.approverRole
-    const myApprovals = pendingApprovals.filter(canApprove)
+    const myApprovals = pendingApprovals.filter((a) => canApproveApproval(rawUser, a))
     const enrichApproval = (a) => {
       const reqUser = a.requestedBy ? one(db, 'SELECT name FROM users WHERE id = ?', a.requestedBy) : null
       const t = a.taskId ? one(db, 'SELECT code FROM tasks WHERE id = ?', a.taskId) : null
@@ -100,24 +130,29 @@ export function apiRouter(db) {
     const artifacts = rows(db, 'SELECT * FROM artifacts ORDER BY created_at DESC LIMIT 5').map(hydrateArtifact)
     const totalTasks = allTasks.length
     const completedTasks = allTasks.filter((t) => t.status === 'completed').length
-    const quickApps = SCENARIO_APPS.filter((a) => a.roles.includes(user.role) || user.role === 'itot' || user.role === 'manager' || user.role === 'admin')
+    const openAlarmsCount = one(db, "SELECT COUNT(*) AS c FROM alarms WHERE status <> '已关闭'")?.c || 0
+    const highHazardsCount = one(db, "SELECT COUNT(*) AS c FROM safety_hazards WHERE status <> '已关闭' AND level = '高'")?.c || 0
+    const artifactsCount = one(db, 'SELECT COUNT(*) AS c FROM artifacts')?.c || 0
+    const customQuickApps = listCustomApps(db, { mountedOnly: true }).map(customAppCard)
+    const quickApps = [...customQuickApps, ...SCENARIO_APPS.filter((a) => a.roles.includes(user.role) || user.role === 'itot' || user.role === 'manager' || user.role === 'admin')]
     const scenarios = rows(db, 'SELECT * FROM scenarios ORDER BY CASE priority WHEN \'P0\' THEN 1 WHEN \'P1\' THEN 2 ELSE 3 END').map(hydrateScenario)
     res.json({
       user,
       stats: {
-        myTasks: myTasks.length || roleTasks.length,
+        myTasks: visibleTasks.length,
         pendingApprovals: myApprovals.length,
-        openAlarms: alarms.filter((a) => a.status !== '已关闭').length,
-        highHazards: hazards.filter((h) => h.level === '高').length,
-        artifacts: artifacts.length,
+        openAlarms: openAlarmsCount,
+        highHazards: highHazardsCount,
+        artifacts: artifactsCount,
         closedLoopTasks: completedTasks
       },
-      myTasks: (visibleTasks.length ? visibleTasks : allTasks).slice(0, 6),
-      todoApprovals: (myApprovals.length ? myApprovals : pendingApprovals).slice(0, 4).map(enrichApproval),
+      myTasks: visibleTasks.slice(0, 6),
+      todoApprovals: myApprovals.slice(0, 4).map(enrichApproval),
       quickApps: quickApps.length ? quickApps : SCENARIO_APPS,
       kpi: { current, trend: latestKpi, summary: summarizeProduction(latestKpi) },
       alarms, hazards, recentArtifacts: artifacts, scenarios: scenarios.slice(0, 5),
-      northStar: { closedLoopTasks: completedTasks, totalTasks, closureRate: totalTasks ? round(completedTasks / totalTasks, 3) : 0 }
+      northStar: { closedLoopTasks: completedTasks, totalTasks, closureRate: totalTasks ? round(completedTasks / totalTasks, 3) : 0 },
+      hubCounts: listPluginCatalog(db, rawUser).counts
     })
   })
 
@@ -158,12 +193,20 @@ export function apiRouter(db) {
   r.patch('/tasks/:id', (req, res) => {
     const actor = getActor(req, db)
     if (!actor) return res.status(401).json({ error: '请先登录' })
-    const row = one(db, 'SELECT * FROM tasks WHERE id = ?', req.params.id)
+    const row = one(db, 'SELECT * FROM tasks WHERE id = ? OR code = ?', req.params.id, req.params.id)
     if (!row) return res.status(404).json({ error: '任务单不存在' })
+    if (!canManageTask(actor, row)) return res.status(403).json({ error: '仅任务发起人或管理角色可操作该任务' })
     const { status } = req.body || {}
     if (status === 'cancelled') {
-      updateRow(db, 'tasks', row.id, { status: 'cancelled', stage: '已取消', updated_at: nowIso() })
-      appendAudit(db, { actor: actorFromUser(actor), action: 'task.cancel', targetType: 'task', targetId: row.id, detail: { code: row.code } })
+      if (row.status === 'completed') return res.status(409).json({ error: '已完成的任务不能取消' })
+      if (row.status === 'running') return res.status(409).json({ error: '任务正在执行中，暂不能取消' })
+      if (row.status === 'cancelled') return res.json({ task: taskWithMeta(db, row) })
+      const ts = nowIso()
+      withSavepoint(db, () => {
+        expireTaskApprovals(row, `关联任务 ${row.code} 已取消，审批自动作废`)
+        updateRow(db, 'tasks', row.id, { status: 'cancelled', stage: '已取消', updated_at: ts })
+        appendAudit(db, { actor: actorFromUser(actor), action: 'task.cancel', targetType: 'task', targetId: row.id, detail: { code: row.code } })
+      }, 'task_cancel')
       return res.json({ task: taskWithMeta(db, one(db, 'SELECT * FROM tasks WHERE id = ?', row.id)) })
     }
     res.status(400).json({ error: '仅支持取消任务（status=cancelled）' })
@@ -172,28 +215,29 @@ export function apiRouter(db) {
   r.post('/tasks/:id/run', asyncRoute(async (req, res) => {
     const actor = getActor(req, db)
     if (!actor) return res.status(401).json({ error: '请先登录（选择用户）' })
-    const result = await runTask(db, req.params.id, { actor, userInput: req.body?.userInput || null })
+    const row = one(db, 'SELECT * FROM tasks WHERE id = ? OR code = ?', req.params.id, req.params.id)
+    if (!row) return res.status(404).json({ error: '任务单不存在' })
+    if (!canManageTask(actor, row)) return res.status(403).json({ error: '仅任务发起人或管理角色可执行该任务' })
+    const result = await runTask(db, row.id, { actor, userInput: req.body?.userInput || null })
     res.json(result)
   }))
 
   r.post('/tasks/:id/messages', asyncRoute(async (req, res) => {
     const actor = getActor(req, db)
     if (!actor) return res.status(401).json({ error: '请先登录' })
-    const content = String(req.body?.content || '').trim()
+    const content = typeof req.body?.content === 'string' ? req.body.content.trim() : ''
     if (!content) return res.status(400).json({ error: '消息内容不能为空' })
-    const row = one(db, 'SELECT * FROM tasks WHERE id = ?', req.params.id)
+    const row = one(db, 'SELECT * FROM tasks WHERE id = ? OR code = ?', req.params.id, req.params.id)
     if (!row) return res.status(404).json({ error: '任务单不存在' })
-    insertRow(db, 'task_messages', {
-      id: uid('msg'), task_id: row.id, role: 'user', content, steps_json: '[]', citations_json: '[]', artifact_ids_json: '[]', meta_json: '{}', created_at: nowIso()
-    })
+    if (!canManageTask(actor, row)) return res.status(403).json({ error: '仅任务发起人或管理角色可继续该任务对话' })
     const result = await runTask(db, row.id, { actor, userInput: content })
     res.json(result)
   }))
 
   // ============ 审批中心 ============
   r.get('/approvals', (req, res) => {
-    const { status } = req.query
-    let list = listApprovals(db, { status })
+    const { status, taskId } = req.query
+    let list = listApprovals(db, { status: status ? String(status) : undefined, taskId: taskId ? String(taskId) : undefined })
     list = list.map((a) => {
       const reqUser = a.requestedBy ? one(db, 'SELECT name, role_name FROM users WHERE id = ?', a.requestedBy) : null
       const task = a.taskId ? one(db, 'SELECT code, title FROM tasks WHERE id = ?', a.taskId) : null
@@ -249,29 +293,103 @@ export function apiRouter(db) {
   r.post('/artifacts/:id/sign', (req, res) => {
     const actor = getActor(req, db)
     if (!actor) return res.status(401).json({ error: '请先登录' })
-    const row = one(db, 'SELECT * FROM artifacts WHERE id = ?', req.params.id)
+    const row = one(db, 'SELECT * FROM artifacts WHERE id = ? OR code = ?', req.params.id, req.params.id)
     if (!row) return res.status(404).json({ error: '交付物不存在' })
+    const task = row.task_id ? one(db, 'SELECT * FROM tasks WHERE id = ?', row.task_id) : null
+    const elevated = ['manager', 'itot', 'admin'].includes(actor.role)
+    const owner = Boolean(task && task.user_id === actor.id)
+    const signAllowed = row.type === '8d_report' ? ['quality', 'manager', 'itot', 'admin'].includes(actor.role) : (owner || elevated)
+    if (!signAllowed) return res.status(403).json({ error: '当前角色或归属无权签署该交付物' })
+    if (row.archived) return res.status(409).json({ error: '交付物已归档，不能重复签署' })
+    if (row.status === '已签署') return res.status(409).json({ error: '交付物已签署，不能覆盖签署记录' })
     const ts = nowIso()
-    updateRow(db, 'artifacts', row.id, { status: '已签署', signed_by: actor.name, signed_at: ts, updated_at: ts })
-    appendAudit(db, { actor: actorFromUser(actor), action: 'artifact.sign', targetType: 'artifact', targetId: row.id, detail: { code: row.code, title: row.title } })
+    withSavepoint(db, () => {
+      updateRow(db, 'artifacts', row.id, { status: '已签署', signed_by: actor.name, signed_at: ts, updated_at: ts })
+      appendAudit(db, { actor: actorFromUser(actor), action: 'artifact.sign', targetType: 'artifact', targetId: row.id, detail: { code: row.code, title: row.title } })
+    }, 'artifact_sign')
     res.json({ artifact: hydrateArtifact(one(db, 'SELECT * FROM artifacts WHERE id = ?', row.id)) })
   })
 
   r.post('/artifacts/:id/archive', (req, res) => {
     const actor = getActor(req, db)
     if (!actor) return res.status(401).json({ error: '请先登录' })
-    const row = one(db, 'SELECT * FROM artifacts WHERE id = ?', req.params.id)
+    const row = one(db, 'SELECT * FROM artifacts WHERE id = ? OR code = ?', req.params.id, req.params.id)
     if (!row) return res.status(404).json({ error: '交付物不存在' })
+    const task = row.task_id ? one(db, 'SELECT * FROM tasks WHERE id = ?', row.task_id) : null
+    const owner = Boolean(task && task.user_id === actor.id)
+    if (!(owner || ['manager', 'itot', 'admin'].includes(actor.role))) return res.status(403).json({ error: '当前角色或归属无权归档该交付物' })
+    if (row.archived) return res.status(409).json({ error: '交付物已归档' })
     const ts = nowIso()
-    updateRow(db, 'artifacts', row.id, { archived: 1, status: '已归档', updated_at: ts })
-    appendAudit(db, { actor: actorFromUser(actor), action: 'artifact.archive', targetType: 'artifact', targetId: row.id, detail: { code: row.code, title: row.title } })
+    withSavepoint(db, () => {
+      updateRow(db, 'artifacts', row.id, { archived: 1, status: '已归档', updated_at: ts })
+      appendAudit(db, { actor: actorFromUser(actor), action: 'artifact.archive', targetType: 'artifact', targetId: row.id, detail: { code: row.code, title: row.title } })
+    }, 'artifact_archive')
     res.json({ artifact: hydrateArtifact(one(db, 'SELECT * FROM artifacts WHERE id = ?', row.id)) })
   })
 
   // ============ 应用中心 ============
+  // 自然语言生成应用草稿（不落库）/ 创建自定义应用（AI 生成应用 · 沙箱挂载）
+  r.post('/apps/generate', (req, res, next) => {
+    try {
+      const actor = getActor(req, db)
+      if (!actor) return res.status(401).json({ error: '请先登录' })
+      const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}
+      const out = generateAppDraft(db, { prompt: typeof body.prompt === 'string' ? body.prompt : '', actor, current: body.current || null })
+      res.json(out)
+    } catch (e) {
+      if (e?.status) return res.status(e.status).json({ error: e.message || '生成失败' })
+      next(e)
+    }
+  })
+  r.post('/apps', (req, res, next) => {
+    try {
+      const actor = getActor(req, db)
+      if (!actor) return res.status(401).json({ error: '请先登录' })
+      const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}
+      const app = createCustomApp(db, { input: body, actor, status: body.mounted ? '已挂载' : (body.status || '草稿'), sourcePrompt: body.prompt || body.sourcePrompt || '' })
+      res.status(201).json({ app, card: customAppCard(app) })
+    } catch (e) {
+      if (e?.status) return res.status(e.status).json({ error: e.message || '创建失败' })
+      next(e)
+    }
+  })
+  r.post('/apps/:key/mount', (req, res, next) => {
+    try {
+      const actor = getActor(req, db)
+      if (!actor) return res.status(401).json({ error: '请先登录' })
+      const app = setCustomAppMounted(db, req.params.key, actor, true)
+      res.json({ app, card: customAppCard(app) })
+    } catch (e) {
+      if (e?.status) return res.status(e.status).json({ error: e.message || '挂载失败' })
+      next(e)
+    }
+  })
+  r.post('/apps/:key/unmount', (req, res, next) => {
+    try {
+      const actor = getActor(req, db)
+      if (!actor) return res.status(401).json({ error: '请先登录' })
+      const app = setCustomAppMounted(db, req.params.key, actor, false)
+      res.json({ app, card: customAppCard(app) })
+    } catch (e) {
+      if (e?.status) return res.status(e.status).json({ error: e.message || '下线失败' })
+      next(e)
+    }
+  })
+  r.delete('/apps/:key', (req, res, next) => {
+    try {
+      const actor = getActor(req, db)
+      if (!actor) return res.status(401).json({ error: '请先登录' })
+      res.json(deleteCustomApp(db, req.params.key, actor))
+    } catch (e) {
+      if (e?.status) return res.status(e.status).json({ error: e.message || '删除失败' })
+      next(e)
+    }
+  })
   r.get('/apps', (req, res) => {
     const scenarios = rows(db, 'SELECT * FROM scenarios').map(hydrateScenario)
-    const apps = SCENARIO_APPS.map((a) => {
+    const actor = getActor(req, db)
+    const customApps = listCustomApps(db).filter((a) => a.mounted || !actor || ['admin', 'itot'].includes(actor.role) || a.createdBy === actor.id).map(customAppCard)
+    const apps = [...customApps, ...SCENARIO_APPS.map((a) => {
       const sc = scenarios.find((s) => s.key === a.key)
       const taskCount = one(db, 'SELECT COUNT(*) AS c FROM tasks WHERE scenario_key = ?', a.key)?.c || 0
       return {
@@ -291,14 +409,23 @@ export function apiRouter(db) {
         successCriteria: sc?.successCriteria || '',
         taskCount
       }
-    })
+    })]
     res.json({ apps })
   })
 
-  r.get('/apps/:key/workspace', (req, res) => {
+  r.get('/apps/:key/workspace', (req, res, next) => {
     const key = req.params.key
     const scenario = one(db, 'SELECT * FROM scenarios WHERE key = ?', key)
-    if (!scenario) return res.status(404).json({ error: '应用不存在' })
+    if (!scenario) {
+      try {
+        const customWs = getCustomAppWorkspace(db, { key, actor: getActor(req, db) })
+        if (!customWs) return res.status(404).json({ error: '应用不存在' })
+        return res.json(customWs)
+      } catch (e) {
+        if (e?.status) return res.status(e.status).json({ error: e.message || '无法打开应用' })
+        return next(e)
+      }
+    }
     const base = { scenario: hydrateScenario(scenario), app: SCENARIO_APPS.find((a) => a.key === key) || null }
     if (key === 'equipment') {
       const equipment = rows(db, 'SELECT * FROM equipment').map((e) => ({ id: e.id, code: e.code, name: e.name, type: e.type, line: e.line, status: e.status, criticality: e.criticality, tags: parseJson(e.tags_json, []), meta: parseJson(e.meta_json, {}) }))
@@ -365,61 +492,80 @@ export function apiRouter(db) {
     const key = req.params.key
     const actor = getActor(req, db)
     if (!actor) return res.status(401).json({ error: '请先登录（选择用户）' })
-    const body = req.body || {}
+    const rawBody = req.body
+    const body = rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody) ? rawBody : {}
+    const pick = (v, fallback = '', max = 300) => {
+      if (typeof v === 'string' && v.trim()) return v.trim().slice(0, max)
+      if (typeof v === 'number' && Number.isFinite(v)) return String(v).slice(0, max)
+      return fallback
+    }
     const def = SCENARIO_DEFAULTS[key]
     if (!def) return res.status(404).json({ error: '应用不存在' })
-    let object = body.object || {}
-    let title = body.title || ''
-    let firstMessage = body.question || body.firstMessage || ''
-    let goal = body.goal || ''
+    let object = body.object && typeof body.object === 'object' && !Array.isArray(body.object) ? body.object : {}
+    let title = pick(body.title, '', 200)
+    let firstMessage = pick(body.question, pick(body.firstMessage, '', 1000), 1000)
+    let goal = pick(body.goal, '', 1000)
 
     if (key === 'equipment') {
-      const eq = one(db, 'SELECT * FROM equipment WHERE code = ? OR id = ?', body.equipmentCode || 'M-101', body.equipmentCode || 'M-101') || one(db, 'SELECT * FROM equipment WHERE code = ?', 'M-101')
-      object = { 工厂: '苏州一号工厂', 产线: eq.line, 设备: `${eq.code} ${eq.name}`, 时间窗: body.window || '近 24 小时' }
-      title = body.title || `${eq.code} ${eq.name} 诊断与检修方案`
+      const eqCode = pick(body.equipmentCode, 'M-101', 64)
+      const eq = one(db, 'SELECT * FROM equipment WHERE code = ? OR id = ?', eqCode, eqCode)
+      if (!eq) return res.status(404).json({ error: `设备不存在：${eqCode}` })
+      object = { 工厂: '苏州一号工厂', 产线: eq.line, 设备: `${eq.code} ${eq.name}`, 时间窗: pick(body.window, '近 24 小时', 60) }
+      title = title || `${eq.code} ${eq.name} 诊断与检修方案`
       goal = goal || `定位 ${eq.code} 异常原因，给出检修建议并生成工单草案；只读设备数据，禁止自动下发。`
       firstMessage = firstMessage || `请诊断 ${eq.code} ${eq.name} 的异常测点并生成检修方案。`
     } else if (key === 'quality') {
-      const defect = one(db, 'SELECT * FROM quality_defects WHERE id = ? OR code = ?', body.defectId || body.defectCode || 'qd-1', body.defectId || body.defectCode || 'qd-1') || one(db, 'SELECT * FROM quality_defects LIMIT 1')
-      object = { 工厂: '苏州一号工厂', 产线: '烧结线', 产品: defect.product, 批次: defect.batch_no, 缺陷编号: defect.code }
-      title = body.title || `${defect.batch_no} ${defect.defect_type} 质量分析与 8D`
+      const wanted = pick(body.defectId, pick(body.defectCode, '', 64), 64)
+      const defect = wanted
+        ? one(db, 'SELECT * FROM quality_defects WHERE id = ? OR code = ? OR batch_no = ?', wanted, wanted, wanted)
+        : one(db, 'SELECT * FROM quality_defects ORDER BY found_at DESC LIMIT 1')
+      if (!defect) return res.status(404).json({ error: wanted ? `未找到缺陷记录：${wanted}` : '当前没有质量缺陷数据' })
+      const batch = one(db, 'SELECT * FROM batches WHERE batch_no = ?', defect.batch_no)
+      object = { 工厂: '苏州一号工厂', 产线: batch?.line || '烧结线', 产品: defect.product, 批次: defect.batch_no, 缺陷编号: defect.code }
+      title = title || `${defect.batch_no} ${defect.defect_type} 质量分析与 8D`
       goal = goal || `分析批次 ${defect.batch_no} ${defect.defect_type} 缺陷根因，生成 8D 报告草案与纠正措施清单。`
       firstMessage = firstMessage || `分析批次 ${defect.batch_no} 的${defect.defect_type}问题并生成 8D 草案。`
     } else if (key === 'sop') {
-      const processName = body.process || '烧结'
-      object = { 工厂: '苏州一号工厂', 产线: processName === '烧结' ? '烧结线' : '一号喷煤线', 工序: processName, 问题: body.question || '请核对当前工步参数是否在 SOP 标准窗口内', 实际参数: body.actualParams || [] }
-      title = body.title || `${processName}工序 SOP 问答与参数核对`
+      const processName = pick(body.process, '烧结', 60)
+      const question = pick(body.question, '请核对当前工步参数是否在 SOP 标准窗口内', 1000)
+      object = { 工厂: '苏州一号工厂', 产线: processName === '烧结' ? '烧结线' : '一号喷煤线', 工序: processName, 问题: question, 实际参数: Array.isArray(body.actualParams) ? body.actualParams : [] }
+      title = title || `${processName}工序 SOP 问答与参数核对`
       goal = goal || `依据现行《${processName}工序工艺操作规程》回答工步问题并核对参数窗口。`
-      firstMessage = body.question || '请核对当前工步参数是否在 SOP 标准窗口内。'
+      firstMessage = firstMessage || question
     } else if (key === 'shift') {
-      const date = body.date || one(db, 'SELECT MAX(date) AS d FROM kpi_daily')?.d
+      const date = pick(body.date, '', 20) || one(db, 'SELECT MAX(date) AS d FROM kpi_daily')?.d
+      if (!date || !one(db, 'SELECT date FROM kpi_daily WHERE date = ? LIMIT 1', date)) {
+        return res.status(404).json({ error: `所选日期 ${date || '-'} 无生产 KPI 数据，无法生成班前会报告` })
+      }
       object = { 工厂: '苏州一号工厂', 日期: date, 班次: '夜班 → 白班' }
-      title = body.title || `${date} 班前会与交接班摘要`
+      title = title || `${date} 班前会与交接班摘要`
       goal = goal || '汇总生产指标、班次、报警与缺陷数据，生成班前会摘要与交接班重点。'
       firstMessage = firstMessage || `生成 ${date} 班前会摘要和交接班重点。`
     } else if (key === 'safety') {
-      object = { 工厂: '苏州一号工厂', 区域: body.area || '高炉区域', 主题: body.question || '高炉煤气区域作业安全要求' }
-      title = body.title || '安全规程问答'
+      const question = pick(body.question, '高炉煤气区域作业安全要求', 1000)
+      object = { 工厂: '苏州一号工厂', 区域: pick(body.area, '高炉区域', 60), 主题: question, 问题: question }
+      title = title || '安全规程问答'
       goal = goal || '回答安全规程问题并附现行规程条款引用。'
-      firstMessage = firstMessage || body.question || '请说明相关安全作业要求。'
+      firstMessage = firstMessage || question
     } else if (key === 'energy') {
       object = { 工厂: '苏州一号工厂', 时间窗: '近 10 天', 范围: '分线/分区域' }
-      title = body.title || '近 10 天能耗异常分析与节能建议'
+      title = title || '近 10 天能耗异常分析与节能建议'
       goal = goal || '对比能耗基线，识别异常用电并给出解释与节能措施建议。'
       firstMessage = firstMessage || '分析近 10 天能耗异常并给出节能建议。'
     } else if (key === 'kitting') {
       object = { 工厂: '苏州一号工厂', 时间窗: '本周', 范围: '全部在制订单' }
-      title = body.title || '本周订单齐套检查与交付风险'
+      title = title || '本周订单齐套检查与交付风险'
       goal = goal || '检查订单齐套情况，输出缺口、交付风险与跟单建议。'
       firstMessage = firstMessage || '检查本周订单齐套情况并给出风险清单。'
     } else if (key === 'design') {
-      object = { 工厂: '苏州一号工厂', 问题: body.query || 'M-101 装配图与关键部件说明' }
-      title = body.title || '图纸标准检索与变更影响分析'
+      const query = pick(body.query, 'M-101 装配图与关键部件说明', 1000)
+      object = { 工厂: '苏州一号工厂', 问题: query }
+      title = title || '图纸标准检索与变更影响分析'
       goal = goal || '检索图纸与标准条款，生成设计变更影响分析草稿（P2 观察储备）。'
-      firstMessage = firstMessage || body.query || '检索 M-101 相关图纸与标准。'
+      firstMessage = firstMessage || query
     }
 
-    const task = createTaskRecord(db, { scenarioKey: key, title, goal, object, firstMessage, question: firstMessage, priority: body.priority, modelCode: body.modelCode }, actor)
+    const task = createTaskRecord(db, { scenarioKey: key, title, goal, object, firstMessage, question: firstMessage, priority: pick(body.priority, '', 8), modelCode: pick(body.modelCode, '', 80) }, actor)
     const result = await runTask(db, task.id, { actor })
     res.status(201).json(result)
   }))
@@ -428,7 +574,7 @@ export function apiRouter(db) {
   r.post('/safety/ask', asyncRoute(async (req, res) => {
     const actor = getActor(req, db)
     if (!actor) return res.status(401).json({ error: '请先登录' })
-    const question = String(req.body?.question || '').trim()
+    const question = typeof req.body?.question === 'string' ? req.body.question.trim() : ''
     if (!question) return res.status(400).json({ error: '请输入问题' })
     const task = createTaskRecord(db, {
       scenarioKey: 'safety',
@@ -445,7 +591,8 @@ export function apiRouter(db) {
   r.post('/safety/quiz', asyncRoute(async (req, res) => {
     const actor = getActor(req, db)
     if (!actor) return res.status(401).json({ error: '请先登录' })
-    const count = Math.max(1, Math.min(8, Number(req.body?.count || 5)))
+    const rawCount = Number(req.body?.count)
+    const count = Number.isFinite(rawCount) ? Math.max(1, Math.min(8, Math.floor(rawCount))) : 5
     const task = createTaskRecord(db, {
       scenarioKey: 'safety',
       title: `高炉区域安全考核（${count} 题）`,
@@ -460,16 +607,22 @@ export function apiRouter(db) {
   r.post('/safety/grade', (req, res) => {
     const actor = getActor(req, db)
     if (!actor) return res.status(401).json({ error: '请先登录' })
-    const { answers = {}, artifactId = null, questionIds = null } = req.body || {}
-    let ids = questionIds
-    if (!ids && artifactId) {
-      const art = one(db, 'SELECT * FROM artifacts WHERE id = ?', artifactId)
-      const content = parseJson(art?.content_json, {})
-      ids = (content.questions || []).map((q) => q.id)
+    const { answers, artifactId = null, questionIds = null } = req.body || {}
+    if (!artifactId || typeof artifactId !== 'string') return res.status(400).json({ error: '必须通过已生成的试卷 artifactId 提交评分' })
+    if (!answers || typeof answers !== 'object' || Array.isArray(answers)) return res.status(400).json({ error: '答卷格式错误（answers 必须为对象）' })
+    const art = one(db, 'SELECT * FROM artifacts WHERE id = ?', artifactId)
+    if (!art) return res.status(404).json({ error: '试卷不存在' })
+    const content = parseJson(art.content_json, {})
+    const issuedIds = (content.questions || []).map((q) => q.id).filter(Boolean)
+    if (art.type !== 'training_quiz' || !issuedIds.length) return res.status(400).json({ error: '该交付物不是有效的安全考核试卷' })
+    if (questionIds !== null && questionIds !== undefined) {
+      if (!Array.isArray(questionIds) || questionIds.length !== issuedIds.length || issuedIds.some((id) => !questionIds.includes(id))) {
+        return res.status(400).json({ error: '提交的题目集合与试卷不一致，不能选择题目子集评分' })
+      }
     }
-    if (!ids || !ids.length) return res.status(400).json({ error: '缺少试卷题目（questionIds 或 artifactId）' })
     const all = rows(db, 'SELECT * FROM safety_questions').map((q) => ({ ...q, options: parseJson(q.options_json, []) }))
-    const questions = all.filter((q) => ids.includes(q.id))
+    const questions = all.filter((q) => issuedIds.includes(q.id))
+    if (questions.length !== issuedIds.length) return res.status(400).json({ error: '试卷题目已失效，请重新组卷' })
     const result = gradeQuiz(questions, answers)
     const ts = nowIso()
     const artId = uid('art')
@@ -511,7 +664,10 @@ export function apiRouter(db) {
     if (!['manager', 'itot', 'admin'].includes(actor.role)) return res.status(403).json({ error: '仅厂长/ITOT/超级管理员 可调整阶段门检查项' })
     const row = one(db, 'SELECT * FROM gates WHERE id = ? OR milestone = ?', req.params.id, req.params.id)
     if (!row) return res.status(404).json({ error: '阶段门不存在' })
-    const index = Number(req.body?.index)
+    const rawIndex = req.body?.index
+    if (typeof rawIndex !== 'number' && typeof rawIndex !== 'string') return res.status(400).json({ error: 'index 必须为非负整数' })
+    const index = Number(rawIndex)
+    if (!Number.isInteger(index) || index < 0) return res.status(400).json({ error: 'index 必须为非负整数' })
     const checklist = parseJson(row.checklist_json, [])
     if (!checklist[index]) return res.status(400).json({ error: '检查项不存在' })
     checklist[index].passed = !checklist[index].passed
@@ -583,13 +739,5 @@ export function apiRouter(db) {
   })
 
   // 兼容：登录/切换会话（只读）
-  r.post('/session/switch', (req, res) => {
-    const user = one(db, 'SELECT * FROM users WHERE id = ?', req.body?.userId)
-    if (!user) return res.status(404).json({ error: '用户不存在' })
-    if (user.status === '停用') return res.status(403).json({ error: '账号已停用，请联系超级管理员' })
-    appendAudit(db, { actor: actorFromUser(user), action: 'session.switch', targetType: 'user', targetId: user.id, detail: { role: user.role } })
-    res.json({ user: userView(user) })
-  })
-
   return r
 }

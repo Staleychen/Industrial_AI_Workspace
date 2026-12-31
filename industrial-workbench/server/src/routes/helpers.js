@@ -1,28 +1,78 @@
 import { one, rows, nowIso, uid, toJson } from '../db.js'
 import { hydrateTask, hydrateMessage } from '../services/serialize.js'
 import { appendAudit } from '../services/audit.js'
+import { ROLES } from '../constants.js'
 
-export function getActor(req, db) {
-  const id = req.headers['x-user-id'] || req.query.userId || req.body?.userId || req.body?.actorId
-  if (!id) return null
-  const user = one(db, 'SELECT * FROM users WHERE id = ?', id)
-  if (!user || user.status === '停用') return null
-  return user
+// 生产认证：身份只能由服务端会话（Cookie/Bearer）中间件注入，禁止客户端通过 header/query/body 指定
+export function getActor(req) {
+  return req.actor || null
+}
+
+export function userView(u) {
+  if (!u) return null
+  const role = ROLES.find((r) => r.key === u.role)
+  let permissions = u.permissions
+  if (typeof permissions === 'string') {
+    try {
+      permissions = JSON.parse(permissions)
+    } catch {
+      permissions = []
+    }
+  }
+  return {
+    id: u.id,
+    name: u.name,
+    role: u.role,
+    roleName: role?.name || u.role_name || u.role,
+    shortRole: role?.short || u.role,
+    title: u.title || '',
+    dept: u.dept || '',
+    siteId: u.site_id || 'site-1',
+    color: u.color,
+    permissions: Array.isArray(permissions) ? permissions : [],
+    description: u.description || '',
+    status: u.status || '启用',
+    createdAt: u.created_at || null,
+    updatedAt: u.updated_at || null,
+    isSuperAdmin: u.role === 'admin',
+    mustChangePassword: Boolean(u.must_change_password)
+  }
+}
+
+// 登录页公开视图：不含权限、账号状态以外的敏感字段
+export function publicUserView(u) {
+  if (!u) return null
+  const role = ROLES.find((r) => r.key === u.role)
+  return {
+    id: u.id,
+    name: u.name,
+    role: u.role,
+    roleName: role?.name || u.role_name || u.role,
+    shortRole: role?.short || u.role,
+    title: u.title || '',
+    dept: u.dept || '',
+    color: u.color,
+    description: u.description || ''
+  }
 }
 
 export function actorFromUser(user) {
-  if (!user) return { id: 'system', name: '系统', role: 'system' }
-  return { id: user.id, name: user.name, role: user.role, role_name: user.role_name }
+  if (!user) return { id: 'system', name: '系统', role: 'system', permissions: [] }
+  let permissions = user.permissions
+  if (typeof permissions === 'string') {
+    try {
+      permissions = JSON.parse(permissions)
+    } catch {
+      permissions = []
+    }
+  }
+  return { id: user.id, name: user.name, role: user.role, role_name: user.role_name, permissions: Array.isArray(permissions) ? permissions : [] }
 }
 
 export function asyncRoute(fn) {
   return (req, res, next) => {
     Promise.resolve(fn(req, res, next)).catch(next)
   }
-}
-
-export function ok(res, data, status = 200) {
-  res.status(status).json(data)
 }
 
 const SCENARIO_DEFAULTS = {
@@ -36,18 +86,35 @@ const SCENARIO_DEFAULTS = {
   design: { title: '研发设计检索与变更影响分析', priority: 'P2', level: 'L1', goal: '检索图纸/标准并生成变更影响分析草稿（P2 观察储备）。', acceptance: '变更须按 PLM 流程审批', skillKey: 'skill_design', constraints: ['不替代设计校核与评审'], knowledge: ['M-101 磨机装配图 v3.2'] }
 }
 
-export function createTaskRecord(db, input, actor) {
-  const scenarioKey = input.scenarioKey || 'equipment'
-  const def = SCENARIO_DEFAULTS[scenarioKey] || SCENARIO_DEFAULTS.equipment
-  const title = input.title || def.title
+export function createTaskRecord(db, input = {}, actor) {
+  const scenarioKey = input && typeof input === 'object' && typeof input.scenarioKey === 'string' && input.scenarioKey ? input.scenarioKey : 'equipment'
+  if (!Object.prototype.hasOwnProperty.call(SCENARIO_DEFAULTS, scenarioKey)) {
+    const err = new Error(`未知场景：${scenarioKey}`)
+    err.status = 400
+    throw err
+  }
+  const safeInput = input && typeof input === 'object' && !Array.isArray(input) ? input : {}
+  const def = SCENARIO_DEFAULTS[scenarioKey]
+  const pickStr = (v, fallback, max = 400) => {
+    if (typeof v === 'string' && v.trim()) return v.trim().slice(0, max)
+    if (typeof v === 'number' && Number.isFinite(v)) return String(v).slice(0, max)
+    return fallback
+  }
+  const title = pickStr(safeInput.title, def.title, 200)
+  const normalizeList = (v, fallback) => {
+    if (Array.isArray(v)) return v.map((x) => String(x)).filter(Boolean)
+    if (typeof v === 'string') return v.split(/[;；\n]/).map((x) => x.trim()).filter(Boolean)
+    return fallback
+  }
+  const constraintsList = normalizeList(safeInput.constraints, def.constraints)
   const nowTs = nowIso()
   const id = uid('task')
   const dateStr = nowTs.slice(0, 10).replace(/-/g, '')
   const existingCodes = rows(db, 'SELECT code FROM tasks WHERE code LIKE ?', `T-${dateStr}-%`).map((x) => Number(String(x.code).split('-')[2]) || 0)
   const nextSeq = Math.max(0, ...existingCodes) + 1
   const code = `T-${dateStr}-${String(nextSeq).padStart(3, '0')}`
-  const siteId = input.siteId || actor?.site_id || 'site-1'
-  const object = input.object || {}
+  const siteId = pickStr(safeInput.siteId, actor?.site_id || 'site-1', 64)
+  const object = safeInput.object && typeof safeInput.object === 'object' && !Array.isArray(safeInput.object) ? safeInput.object : {}
   const row = {
     id,
     code,
@@ -57,40 +124,44 @@ export function createTaskRecord(db, input, actor) {
     role: actor?.role || 'itot',
     site_id: siteId,
     object_json: toJson(object),
-    goal: input.goal || def.goal,
-    priority: input.priority || def.priority,
-    constraints_json: toJson(input.constraints || def.constraints),
+    goal: pickStr(safeInput.goal, def.goal, 1000),
+    priority: ['P0', 'P1', 'P2'].includes(safeInput.priority) ? safeInput.priority : def.priority,
+    constraints_json: toJson(constraintsList),
     resources_json: toJson(
-      input.resources || {
-        知识范围: def.knowledge,
-        技能: [one(db, 'SELECT name FROM skills WHERE id = ?', def.skillKey)?.name || scenarioKey],
-        模型: input.modelCode || 'auto',
-        可调用系统: ['SCADA（只读）', '时序数据库（只读）']
-      }
+      safeInput.resources && typeof safeInput.resources === 'object' && !Array.isArray(safeInput.resources)
+        ? safeInput.resources
+        : {
+            知识范围: def.knowledge,
+            技能: [one(db, 'SELECT name FROM skills WHERE id = ?', def.skillKey)?.name || scenarioKey],
+            模型: pickStr(safeInput.modelCode, 'auto', 80),
+            可调用系统: ['SCADA（只读）', '时序数据库（只读）']
+          }
     ),
     responsibility_json: toJson(
-      input.responsibility || {
-        发起人: actor?.name || '系统',
-        审批人: { equipment: '设备主管', quality: '质量经理', sop: '工艺主管', safety: 'EHS', shift: '班组长', energy: '能源管理员', kitting: '计划主管', design: '技术中心' }[scenarioKey] || '部门主管',
-        交付物: '报告 / 表单 / 看板',
-        时限: input.dueAt || '48 小时内'
-      }
+      safeInput.responsibility && typeof safeInput.responsibility === 'object' && !Array.isArray(safeInput.responsibility)
+        ? safeInput.responsibility
+        : {
+            发起人: actor?.name || '系统',
+            审批人: { equipment: '设备主管', quality: '质量经理', sop: '工艺主管', safety: 'EHS', shift: '班组长', energy: '能源管理员', kitting: '计划主管', design: '技术中心' }[scenarioKey] || '部门主管',
+            交付物: '报告 / 表单 / 看板',
+            时限: pickStr(safeInput.dueAt, '48 小时内', 80)
+          }
     ),
     status: 'pending',
     stage: '待执行',
-    agent_level: input.agentLevel || def.level,
-    acceptance_criteria: input.acceptanceCriteria || def.acceptance,
+    agent_level: ['L1', 'L2', 'L3'].includes(safeInput.agentLevel) ? safeInput.agentLevel : def.level,
+    acceptance_criteria: pickStr(safeInput.acceptanceCriteria, def.acceptance, 600),
     result_summary: null,
     artifact_ids_json: '[]',
-    model_code: input.modelCode && input.modelCode !== 'auto' ? input.modelCode : null,
-    due_at: input.dueAt || null,
+    model_code: typeof safeInput.modelCode === 'string' && safeInput.modelCode && safeInput.modelCode !== 'auto' ? safeInput.modelCode.slice(0, 80) : null,
+    due_at: typeof safeInput.dueAt === 'string' && safeInput.dueAt ? safeInput.dueAt.slice(0, 40) : null,
     created_at: nowTs,
     updated_at: nowTs
   }
   const keys = Object.keys(row)
   db.prepare(`INSERT INTO tasks (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`).run(...keys.map((k) => row[k]))
 
-  const firstQuestion = input.question || input.firstMessage || `请执行任务：${title}`
+  const firstQuestion = pickStr(safeInput.question, pickStr(safeInput.firstMessage, `请执行任务：${title}`, 1000), 1000)
   db.prepare(
     `INSERT INTO task_messages (id, task_id, role, content, steps_json, citations_json, artifact_ids_json, meta_json, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -100,7 +171,7 @@ export function createTaskRecord(db, input, actor) {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     uid('msg'), id, 'assistant',
-    `任务单 ${code} 已创建。对象：${Object.entries(object).map(([k, v]) => `${k}=${v}`).join('，') || '-'}；约束：${(input.constraints || def.constraints).join('；')}。点击“执行任务”开始执行链路：上下文装配 → 计划与技能选择 → 工具执行 → 结果校验 → 交付与审批 → 回执与复盘。`,
+    `任务单 ${code} 已创建。对象：${Object.entries(object).map(([k, v]) => `${k}=${v}`).join('，') || '-'}；约束：${(constraintsList.length ? constraintsList : def.constraints).join('；')}。点击“执行任务”开始执行链路：上下文装配 → 计划与技能选择 → 工具执行 → 结果校验 → 交付与审批 → 回执与复盘。`,
     '[]', '[]', '[]', toJson({ status: 'awaiting-run' }), nowIso()
   )
   appendAudit(db, { actor: actorFromUser(actor), action: 'task.create', targetType: 'task', targetId: id, detail: { code, title, scenarioKey, priority: row.priority } })

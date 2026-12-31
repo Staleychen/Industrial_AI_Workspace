@@ -2,11 +2,10 @@ import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Alert, Button, Modal, Progress, Select, Table, Tabs, Tag } from 'antd'
 import { message } from '../utils/feedback'
-import { ApiOutlined, ArrowRightOutlined, ReloadOutlined, SafetyOutlined } from '@ant-design/icons'
+import { ApiOutlined, ArrowRightOutlined, DatabaseOutlined, ReloadOutlined, SafetyOutlined } from '@ant-design/icons'
 import { api } from '../api/client'
 import { useLoader } from '../api/hooks'
 import { PageHeader, Loading, ErrorBox, StatCard, StatusTag, formatDateTime, timeAgo } from '../components/common'
-import SystemsCluster from './SystemsCluster'
 import DispatchConsole from '../components/DispatchConsole'
 
 const ACCESS_LABEL: Record<string, { label: string; color: string }> = {
@@ -20,9 +19,6 @@ export default function ConnectionsPage() {
   const [tab, setTab] = useState('connectors')
   const connectors = useLoader('/connectors')
   const models = useLoader('/models')
-  const quotas = useLoader('/quotas')
-  const systemsOverview = useLoader('/systems/overview')
-  const systemCount = systemsOverview.data?.systems?.length || 11
   const [checking, setChecking] = useState('')
   const [checkResult, setCheckResult] = useState<any>(null)
   const [sampleConn, setSampleConn] = useState<any>(null)
@@ -31,11 +27,11 @@ export default function ConnectionsPage() {
   const [routing, setRouting] = useState(false)
 
   if (connectors.loading && !connectors.data) return <Loading />
+  if (connectors.error && !connectors.data) return <div className="page-wrap"><PageHeader title="连接与模型中心" /><ErrorBox message={connectors.error} onRetry={connectors.reload} /></div>
 
   const list: any[] = connectors.data?.connectors || []
   const categories = [...new Set(list.map((c) => c.category))]
   const modelList: any[] = models.data?.models || []
-  const quotaList: any[] = quotas.data?.quotas || []
 
   const runHealth = async (c: any) => {
     setChecking(c.id)
@@ -66,14 +62,21 @@ export default function ConnectionsPage() {
     <div className="page-wrap">
       <PageHeader
         title="连接与模型中心"
-        description="连接层解决“数据从哪里来、动作回到哪里去”，模型层解决“用什么能力理解、分析、生成与解释”。内置 11 套企业系统实例（MES / ERP / PLM / QMS / CMMS / LIMS / SCADA / OPC UA / MQTT / TSDB / WMS）与综合调度台：模型配置后即可跨系统取数、关联分析与受控写回。"
+        description="连接层负责“数据从哪里来、动作回到哪里去”（协议、权限边界、健康检查与数据契约）；模型层负责“用什么能力理解、分析、生成与解释”；综合调度负责跨系统取数与联合分析。企业系统资源浏览、时序与受控写统一在企业系统模块，配额与成本归集统一在治理与审计。"
         extra={
-          <Button icon={<ReloadOutlined />} onClick={() => { connectors.reload(); models.reload(); quotas.reload(); systemsOverview.reload() }}>
-            刷新
-          </Button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Button icon={<DatabaseOutlined />} onClick={() => navigate('/systems')}>
+              前往企业系统（11）
+            </Button>
+            <Button icon={<ReloadOutlined />} onClick={() => { connectors.reload(); models.reload() }}>
+              刷新
+            </Button>
+          </div>
         }
       />
 
+      {connectors.error ? <ErrorBox message={`连接器：${connectors.error}`} onRetry={connectors.reload} /> : null}
+      {models.error ? <ErrorBox message={`模型：${models.error}`} onRetry={models.reload} /> : null}
       <Tabs
         activeKey={tab}
         onChange={setTab}
@@ -153,11 +156,6 @@ export default function ConnectionsPage() {
                 />
               </div>
             )
-          },
-          {
-            key: 'systems',
-            label: `企业系统（${systemCount}）`,
-            children: <SystemsCluster />
           },
           {
             key: 'dispatch',
@@ -266,25 +264,14 @@ export default function ConnectionsPage() {
                   />
                 </div>
 
-                <div className="wb-card">
-                  <div className="wb-card-title">
-                    <span>租户 / 工厂配额（本月）</span>
-                    <span className="wb-subtle">按任务 / 场景 / 客户核算成本，超限前告警与降级</span>
+                <div className="wb-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: 13 }}>租户 / 工厂配额与成本归集</div>
+                    <div className="wb-subtle">按任务 / 场景 / 客户核算成本、Tokens 与配额使用情况，统一在「治理与审计」查看，避免与连接配置重复展示。</div>
                   </div>
-                  <div className="wb-grid wb-grid-3">
-                    {quotaList.map((q: any) => (
-                      <div key={q.id} className="wb-card" style={{ padding: 12 }}>
-                        <div style={{ fontWeight: 600, fontSize: 13 }}>{q.scope}</div>
-                        <div className="wb-subtle" style={{ marginBottom: 6 }}>周期 {q.period}</div>
-                        <div className="wb-subtle">Tokens：{q.token_used} / {q.token_limit}</div>
-                        <Progress percent={Math.min(100, Math.round((q.token_used / q.token_limit) * 100))} size="small" />
-                        <div className="wb-subtle">成本：{q.cost_used} / {q.cost_limit} 元</div>
-                        <Progress percent={Math.min(100, Math.round((q.cost_used / q.cost_limit) * 100))} size="small" strokeColor="#3CAD87" />
-                        <div className="wb-subtle">任务：{q.task_used} / {q.task_limit}</div>
-                        <Progress percent={Math.min(100, Math.round((q.task_used / q.task_limit) * 100))} size="small" strokeColor="#F3AD48" />
-                      </div>
-                    ))}
-                  </div>
+                  <Button type="link" onClick={() => navigate('/governance')} style={{ paddingInline: 0 }}>
+                    查看配额与成本 <ArrowRightOutlined />
+                  </Button>
                 </div>
 
                 <Alert

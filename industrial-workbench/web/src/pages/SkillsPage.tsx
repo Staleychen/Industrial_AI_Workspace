@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, Drawer, Input, Select, Tag } from 'antd'
 import { message } from '../utils/feedback'
@@ -21,6 +21,7 @@ const SKILL_TO_SCENARIO: Record<string, string> = {
   'design-assist': 'design'
 }
 
+const CATEGORY_TO_SCENARIO: Record<string, string> = { 设备: 'equipment', 质量: 'quality', 工艺: 'sop', 生产: 'shift', 安全: 'safety', 能耗: 'energy', 供应链: 'kitting', 研发: 'design' }
 const SHELF_COLOR: Record<string, string> = { 已上架: 'green', 未上架: 'orange', 已下架: 'default' }
 const SOURCE_COLOR: Record<string, string> = { 内置: 'default', 对话创建: 'purple', 导入: 'cyan' }
 
@@ -37,6 +38,8 @@ export default function SkillsPage() {
   const [createOpen, setCreateOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [actioning, setActioning] = useState('')
+  const detailTokenRef = useRef(0)
+  const detailIdRef = useRef('')
 
   const allSkills: any[] = data?.skills || []
   const skills: any[] = allSkills.filter(
@@ -55,18 +58,26 @@ export default function SkillsPage() {
   }
 
   const openDetail = async (s: any) => {
+    const token = ++detailTokenRef.current
+    detailIdRef.current = s.id
+    setDetail(null)
     setDrawerOpen(true)
     try {
       const res = await api.get(`/skills/${s.id}`)
+      if (token !== detailTokenRef.current) return
       setDetail(res)
     } catch (e: any) {
+      if (token !== detailTokenRef.current) return
+      setDetail(null)
       message.error(e.message || '加载技能失败')
     }
   }
 
   const refreshDetail = async (id: string) => {
+    const token = ++detailTokenRef.current
     try {
       const res = await api.get(`/skills/${id}`)
+      if (token !== detailTokenRef.current || detailIdRef.current !== id) return
       setDetail(res)
     } catch {
       // ignore
@@ -74,12 +85,13 @@ export default function SkillsPage() {
   }
 
   const evaluate = async () => {
-    if (!detail?.skill) return
+    if (!detail?.skill || evaluating) return
+    const skillId = detail.skill.id
     setEvaluating(true)
     try {
-      const res = await api.post(`/skills/${detail.skill.id}/evaluate`, {})
+      const res = await api.post(`/skills/${skillId}/evaluate`, {})
       message.success(res.reused ? '已加载最新评测结果' : '已生成新的评测结果')
-      await refreshDetail(detail.skill.id)
+      await refreshDetail(skillId)
       reload()
     } catch (e: any) {
       message.error(e.message || '评测失败')
@@ -114,7 +126,7 @@ export default function SkillsPage() {
     document.body.appendChild(a)
     a.click()
     a.remove()
-    URL.revokeObjectURL(url)
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
   if (loading && !data) return <Loading />
@@ -211,7 +223,7 @@ export default function SkillsPage() {
                 <Tag>工具 {s.tools?.length || 0}</Tag>
                 <Tag>验收 {s.acceptance?.length || 0}</Tag>
                 <Tag color={SOURCE_COLOR[s.source] || 'default'}>来源：{s.source || '内置'}</Tag>
-                {s.evaluation ? <Tag color="green">评测 {s.evaluation.status}</Tag> : <Tag color="default">未评测</Tag>}
+                {s.evaluation ? <Tag color={s.evaluation.status === '通过' ? 'green' : s.evaluation.status === '未通过' ? 'red' : 'orange'}>评测 {s.evaluation.status}</Tag> : <Tag color="default">未评测</Tag>}
               </div>
               <div className="wb-flex-between" style={{ marginTop: 10, paddingTop: 8, borderTop: '1px dashed var(--border)' }}>
                 <span className="wb-subtle">
@@ -257,7 +269,7 @@ export default function SkillsPage() {
                 type="primary"
                 icon={<PlayCircleOutlined />}
                 onClick={() => {
-                  const sc = SKILL_TO_SCENARIO[detail.skill.key] || 'equipment'
+                  const sc = SKILL_TO_SCENARIO[detail.skill.key] || CATEGORY_TO_SCENARIO[detail.skill.category] || 'equipment'
                   setDrawerOpen(false)
                   navigate(sc === 'sop' || sc === 'safety' ? `/apps/${sc}` : `/tasks/new?scenario=${sc}`)
                 }}

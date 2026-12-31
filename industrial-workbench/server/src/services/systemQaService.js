@@ -268,6 +268,9 @@ function executeTool(db, name, args = {}) {
     if (name === 'get_series') {
       const c = findConnector(db, String(args.system || 'conn_scada'))
       if (!c) return { result: { error: `未找到系统 ${args.system}` }, summary: '未找到系统', dataSystems: [] }
+      if (!['conn_scada', 'conn_tsdb'].includes(c.id)) {
+        return { result: { error: `系统 ${c.id} 不提供测点时序，仅 SCADA / TSDB 支持 get_series` }, summary: '系统不支持时序读取', dataSystems: [] }
+      }
       const series = getSystemSeries(db, c.id, args.measurement)
       if (!series || !series.measurement) return { result: { error: '暂无时序测点' }, summary: '暂无时序测点', dataSystems: [] }
       const recent = (series.series || []).slice(-6).map((p) => ({ ts: p.ts, value: p.value }))
@@ -351,7 +354,7 @@ function providerOf(cfg) {
 }
 
 export function getQaStatus(db) {
-  const cfg = externalLlmConfig()
+  const cfg = externalLlmConfig(db)
   const catalog = getSystemCatalog(db)
   const p = providerOf(cfg)
   return {
@@ -359,7 +362,6 @@ export function getQaStatus(db) {
     provider: p.provider,
     providerName: p.providerName,
     model: cfg?.model || null,
-    baseUrl: cfg?.baseUrl || null,
     hasKey: Boolean(cfg?.apiKey),
     systemCount: catalog.length,
     resourceCount: catalog.reduce((a, s) => a + s.resourceCount, 0),
@@ -417,7 +419,7 @@ async function callLlm(cfg, payload, fetchImpl) {
 }
 
 export async function askSystems(db, {
-  question, modelCode = 'auto', actor, llmConfig = null, fetchImpl = null, maxRounds = 8, persona = null, history = []
+  question, modelCode = 'auto', actor, llmConfig = null, fetchImpl = null, maxRounds = 8, persona = null, history = [], persistRun = true
 } = {}) {
   const text = String(question || '').trim()
   if (!text) {
@@ -425,7 +427,7 @@ export async function askSystems(db, {
     err.status = 400
     throw err
   }
-  const cfg = llmConfig || externalLlmConfig()
+  const cfg = llmConfig || externalLlmConfig(db)
   if (!cfg || !cfg.baseUrl || !cfg.model) {
     const err = new Error('尚未配置外部大模型（请设置 LLM_BASE_URL / LLM_API_KEY / LLM_MODEL）')
     err.status = 503
@@ -511,11 +513,20 @@ export async function askSystems(db, {
     messages.push({ role: 'assistant', content: msg.content || '', tool_calls: toolCalls })
     for (const tc of toolCalls) {
       toolCallsTotal++
+      if (toolCallsTotal > 80) break
       const name = tc.function?.name || ''
       let args = {}
-      try { args = JSON.parse(tc.function?.arguments || '{}') } catch { args = {} }
+      let parseFailed = false
+      try {
+        args = JSON.parse(tc.function?.arguments || '{}')
+        if (!args || typeof args !== 'object' || Array.isArray(args)) parseFailed = true
+      } catch {
+        parseFailed = true
+      }
       const t0 = Date.now()
-      const res = executeTool(db, name, args)
+      const res = parseFailed
+        ? { result: { error: '工具参数 JSON 解析失败，请检查参数格式后重新调用' }, summary: '参数解析失败', dataSystems: [] }
+        : executeTool(db, name, args)
       const elapsed = Math.max(1, Date.now() - t0)
       ;(res.dataSystems || []).forEach((id) => systemsRead.add(id))
       ;(res.listedSystems || []).forEach((id) => systemsListed.add(id))
@@ -528,9 +539,12 @@ export async function askSystems(db, {
         durationMs: elapsed,
         systems: res.dataSystems || []
       })
-      messages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(res.result) })
+      const rawContent = JSON.stringify(res.result)
+      const content = rawContent.length > 80000 ? `${rawContent.slice(0, 80000)}…[内容过长已截断]` : rawContent
+      messages.push({ role: 'tool', tool_call_id: tc.id, content })
     }
-    if (toolCallsTotal > 80) running = false
+    if (toolCallsTotal >= 80) running = false
+    if (Date.now() - start > 180000) running = false
   }
 
   if (!finalAnswer) {
@@ -555,12 +569,16 @@ export async function askSystems(db, {
   if (!finalAnswer) finalAnswer = '模型未返回有效回答，请稍后重试。'
 
   const durationMs = Date.now() - start
-  if (!usage.total_tokens) {
-    usage.prompt_tokens = estimateTokens(messages.map((m) => m.content || '').join('\n'))
-    usage.completion_tokens = estimateTokens(finalAnswer)
-    usage.total_tokens = usage.prompt_tokens + usage.completion_tokens
+  if (!usage.prompt_tokens && !usage.completion_tokens && usage.total_tokens) {
+    const pEst = estimateTokens(messages.map((m) => m.content || '').join('\n'))
+    usage.prompt_tokens = Math.min(pEst, usage.total_tokens)
+    usage.completion_tokens = Math.max(0, usage.total_tokens - usage.prompt_tokens)
+  } else {
+    if (!usage.prompt_tokens) usage.prompt_tokens = estimateTokens(messages.map((m) => m.content || '').join('\n'))
+    if (!usage.completion_tokens) usage.completion_tokens = estimateTokens(finalAnswer)
+    if (!usage.total_tokens) usage.total_tokens = usage.prompt_tokens + usage.completion_tokens
   }
-  recordModelUsage(db, routed.model, usage.prompt_tokens, usage.completion_tokens)
+  recordModelUsage(db, routed.model, usage.prompt_tokens, usage.completion_tokens, actor?.site_id || null)
 
   const ts = nowIso()
   const dateStr = ts.slice(0, 10).replace(/-/g, '')
@@ -570,6 +588,18 @@ export async function askSystems(db, {
   const p = providerOf(cfg)
   const systemsReadArr = allSystems.map((s) => s.id).filter((id2) => systemsRead.has(id2))
   const systemsListedArr = allSystems.map((s) => s.id).filter((id2) => systemsListed.has(id2))
+  if (!persistRun) {
+    // 智能体对话等场景复用工具调用能力，但不写入「跨系统问答」历史
+    return {
+      id: null, code: null, question: text, answer: finalAnswer,
+      provider: p.provider, providerName: p.provider === 'deepseek' ? 'DeepSeek' : p.provider === 'openai-compatible' ? 'OpenAI 兼容网关' : '本地',
+      model: cfg.model, modelReturned: returnedModel, routedModelCode: routed.model?.code || 'local',
+      systemsRead: systemsReadArr, systemsListed: systemsListedArr, systemsAll: allSystems, totalSystems: allSystems.length,
+      missingSystems: allSystems.filter((s) => !systemsReadArr.includes(s.id)),
+      trace, usage: { ...usage, returnedModel, routedModel: routed.model?.code || 'local', systemsListed: systemsListedArr },
+      rounds, durationMs, createdBy: actor?.id || null, createdAt: nowIso()
+    }
+  }
   insertRow(db, 'system_qa_runs', {
     id,
     code,
@@ -631,7 +661,9 @@ export function hydrateQaRun(row, { allSystems } = {}) {
 
 export function listQaRuns(db, limit = 10) {
   const catalog = getSystemCatalog(db).map((s) => ({ id: s.id, code: s.code, name: s.name, color: s.color, protocol: s.protocol }))
-  return rows(db, 'SELECT * FROM system_qa_runs ORDER BY created_at DESC, rowid DESC LIMIT ?', Math.min(Number(limit) || 10, 50)).map((r) => {
+  const n = Number(limit)
+  const lim = Number.isFinite(n) ? Math.max(1, Math.min(Math.floor(n), 50)) : 10
+  return rows(db, 'SELECT * FROM system_qa_runs ORDER BY created_at DESC, rowid DESC LIMIT ?', lim).map((r) => {
     const h = hydrateQaRun(r, { allSystems: catalog })
     return {
       id: h.id, code: h.code, question: h.question, answer: h.answer.slice(0, 280),
@@ -655,7 +687,7 @@ const AGENT_SCENARIO_LABEL = {
 }
 
 // 智能体对话：以智能体人设 + 关联技能为约束，复用只读系统工具 / 知识库检索 / DeepSeek 多轮工具调用
-export async function askAgent(db, { agent = null, agentId = null, question, history = [], actor, llmConfig = null, fetchImpl = null, maxRounds = 8 } = {}) {
+export async function askAgent(db, { agent = null, agentId = null, question, history = [], actor, llmConfig = null, fetchImpl = null, maxRounds = 8, modelCode = null } = {}) {
   const key = agentId || agent
   const row =
     key && typeof key === 'object'
@@ -700,7 +732,8 @@ export async function askAgent(db, { agent = null, agentId = null, question, his
   ]
     .filter(Boolean)
     .join('\n')
-  const qa = await askSystems(db, { question, modelCode: a.modelCode || 'auto', actor, llmConfig, fetchImpl, maxRounds, persona, history })
+  const chosenModel = modelCode && modelCode !== 'auto' ? modelCode : (a.modelCode || 'auto')
+  const qa = await askSystems(db, { question, modelCode: chosenModel, actor, llmConfig, fetchImpl, maxRounds, persona, history, persistRun: false })
   return {
     ...qa,
     agent: { id: a.id, code: a.code, name: a.name, tagline: a.tagline, avatarColor: a.avatarColor, level: a.level, skills: skillRows.map((s) => ({ id: s.id, name: s.name, key: s.key })) }

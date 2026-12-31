@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { Alert, Button, Input, Spin, Tag } from 'antd'
 import { message } from '../utils/feedback'
 import {
@@ -49,6 +49,8 @@ export default function SystemQaPanel() {
   const [error, setError] = useState('')
   const [showTrace, setShowTrace] = useState(true)
   const [loadingRunId, setLoadingRunId] = useState('')
+  const askTokenRef = useRef(0)
+  const openTokenRef = useRef(0)
 
   const status = statusLoader.data
   const runs: any[] = runsLoader.data?.runs || []
@@ -61,33 +63,44 @@ export default function SystemQaPanel() {
       return
     }
     if (q !== undefined) setQuestion(q)
+    const token = ++askTokenRef.current
+    openTokenRef.current += 1
+    setLoadingRunId('')
     setAsking(true)
     setError('')
     setResult(null)
     try {
       const res = await api.post('/systems/qa', { question: text })
+      if (token !== askTokenRef.current) return
       setResult(res)
       runsLoader.reload()
     } catch (e: any) {
+      if (token !== askTokenRef.current) return
       setError(e.message || '跨系统问答调用失败')
       message.error(e.message || '跨系统问答调用失败')
     } finally {
-      setAsking(false)
+      if (token === askTokenRef.current) setAsking(false)
     }
   }
 
   const openRun = async (item: any) => {
+    if (asking) {
+      message.warning('正在等待模型回答，请稍候…')
+      return
+    }
     if (item.id === result?.id) return
+    const token = ++openTokenRef.current
     setLoadingRunId(item.id)
     try {
       const res = await api.get(`/systems/qa/runs/${item.id}`)
+      if (token !== openTokenRef.current) return
       setResult(res)
       setQuestion(res.question || '')
       setError('')
     } catch (e: any) {
-      message.error(e.message || '加载问答记录失败')
+      if (token === openTokenRef.current) message.error(e.message || '加载问答记录失败')
     } finally {
-      setLoadingRunId('')
+      if (token === openTokenRef.current) setLoadingRunId('')
     }
   }
 
@@ -154,7 +167,7 @@ export default function SystemQaPanel() {
             type="primary"
             icon={<SendOutlined />}
             loading={asking}
-            disabled={!configured || !question.trim()}
+            disabled={!configured || !question.trim() || asking}
             onClick={() => ask()}
           >
             {asking ? '模型正在读取企业系统…' : '让 DeepSeek 读取系统并回答'}

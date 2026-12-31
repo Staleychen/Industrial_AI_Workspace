@@ -10,7 +10,7 @@ import { PageHeader, KeyValue } from '../components/common'
 const DEFS: Record<string, any> = {
   equipment: {
     title: '设备诊断与检修方案',
-    priority: 'P1',
+    priority: 'P0',
     level: 'L2',
     goal: '分析设备异常测点，给出根因假设、维修方案与工单草案；不影响当前生产。',
     constraints: '只读设备数据，禁止自动下发参数\n工单草案须审批后写回 CMMS\n结果附证据与人工复核点',
@@ -36,7 +36,7 @@ const DEFS: Record<string, any> = {
   },
   sop: {
     title: '工艺 SOP 问答与参数核对',
-    priority: 'P1',
+    priority: 'P0',
     level: 'L1',
     goal: '检索现行 SOP 条款，核对参数窗口并给出步骤建议。',
     constraints: '版本与设备匹配\n高风险工艺需工程师确认\n超窗口必须走变更审批',
@@ -141,8 +141,16 @@ export default function TaskNewPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const user = useAppSelector((s) => s.session.user)
-  const initScenario = searchParams.get('scenario') || 'equipment'
+  const rawInitScenario = searchParams.get('scenario') || 'equipment'
+  const initScenario = DEFS[rawInitScenario] ? rawInitScenario : 'equipment'
   const def = DEFS[initScenario] || DEFS.equipment
+  const defaultQuestionFor = (key: string) =>
+    key === 'sop'
+      ? '当前烧结冷却速率 38℃/min 是否超出 SOP 标准窗口？'
+      : key === 'safety'
+        ? '进入高炉煤气区域作业有哪些安全要求？'
+        : ''
+  const defaultParamsFor = (key: string) => (key === 'sop' ? '冷却速率=38' : '')
 
   const [scenarioKey, setScenarioKey] = useState(initScenario)
   const [title, setTitle] = useState(searchParams.get('title') || def.title)
@@ -165,8 +173,8 @@ export default function TaskNewPage() {
   const [defects, setDefects] = useState<any[]>([])
   const [defectCode, setDefectCode] = useState('qd-1')
   const [processName, setProcessName] = useState('烧结')
-  const [question, setQuestion] = useState('当前烧结冷却速率 38℃/min 是否超出 SOP 标准窗口？')
-  const [actualParamsText, setActualParamsText] = useState('冷却速率=38')
+  const [question, setQuestion] = useState(() => defaultQuestionFor(initScenario))
+  const [actualParamsText, setActualParamsText] = useState(() => defaultParamsFor(initScenario))
   const [date, setDate] = useState('2026-12-28')
   const [shiftName, setShiftName] = useState('夜班 → 白班')
   const [area, setArea] = useState('高炉煤气区域')
@@ -176,16 +184,21 @@ export default function TaskNewPage() {
   const [models, setModels] = useState<any[]>([])
 
   useEffect(() => {
-    api.get('/semantic/equipment').then((r) => setEquipments(r.equipment || [])).catch(() => undefined)
-    api.get('/models').then((r) => setModels(r.models || [])).catch(() => undefined)
-    api.get('/apps/quality/workspace').then((r) => setDefects(r.defects || [])).catch(() => undefined)
+    let alive = true
+    api.get('/semantic/equipment').then((r) => { if (alive) setEquipments(r.equipment || []) }).catch(() => undefined)
+    api.get('/models').then((r) => { if (alive) setModels(r.models || []) }).catch(() => undefined)
+    return () => {
+      alive = false
+    }
   }, [])
 
   useEffect(() => {
-    if (scenarioKey === 'quality' && !searchParams.get('scenario')) {
-      // keep
+    if (scenarioKey !== 'quality') return
+    let alive = true
+    api.get('/apps/quality/workspace').then((r) => { if (alive) setDefects(r.defects || []) }).catch(() => undefined)
+    return () => {
+      alive = false
     }
-    api.get('/apps/quality/workspace').then((r) => setDefects(r.defects || [])).catch(() => undefined)
   }, [scenarioKey])
 
   const applyScenario = (key: string) => {
@@ -201,6 +214,8 @@ export default function TaskNewPage() {
     setApprover(d.approver)
     setDeliverable(d.deliverable)
     setAcceptance(d.acceptance)
+    setQuestion(defaultQuestionFor(key))
+    setActualParamsText(defaultParamsFor(key))
   }
 
   const selectedDefect = useMemo(() => defects.find((d) => d.id === defectCode) || defects[0], [defects, defectCode])
@@ -217,7 +232,7 @@ export default function TaskNewPage() {
       case 'shift':
         return { 工厂: '苏州一号工厂', 日期: date, 班次: shiftName }
       case 'safety':
-        return { 工厂: '苏州一号工厂', 区域: area, 主题: question }
+        return { 工厂: '苏州一号工厂', 区域: area, 主题: question, 问题: question }
       case 'energy':
         return { 工厂: '苏州一号工厂', 时间窗: '近 10 天', 范围: '分线/分区域' }
       case 'kitting':
@@ -235,11 +250,13 @@ export default function TaskNewPage() {
       .map((s) => s.trim())
       .filter(Boolean)
       .map((s) => {
-        const [name, value] = s.split(/[=:：]/)
-        const num = Number(value)
-        return { name: (name || '').trim(), value: Number.isNaN(num) ? (value || '').trim() : num }
+        const [name, ...rest] = s.split(/[=:：]/)
+        const rawVal = rest.join('=').trim()
+        if (!rawVal) return null
+        const num = Number(rawVal)
+        return { name: (name || '').trim(), value: Number.isFinite(num) && rawVal !== '' ? num : rawVal }
       })
-      .filter((p) => p.name)
+      .filter((p): p is { name: string; value: string | number } => Boolean(p && p.name))
   }
 
   const submit = async (runNow: boolean) => {
@@ -253,6 +270,12 @@ export default function TaskNewPage() {
       if (scenarioKey === 'sop') object['实际参数'] = parseActualParams()
       if (scenarioKey === 'safety') object['问题'] = question
       if (scenarioKey === 'design') object['问题'] = designQuery
+      const firstMessage =
+        scenarioKey === 'sop' || scenarioKey === 'safety'
+          ? question.trim()
+          : scenarioKey === 'design'
+            ? designQuery.trim()
+            : ''
       const body = {
         scenarioKey,
         title,
@@ -269,8 +292,8 @@ export default function TaskNewPage() {
         responsibility: { 发起人: user?.name, 审批人: approver, 交付物: deliverable, 时限: sla },
         acceptanceCriteria: acceptance,
         modelCode,
-        question: scenarioKey === 'safety' || scenarioKey === 'sop' ? question : undefined,
-        firstMessage: question || undefined,
+        question: firstMessage || undefined,
+        firstMessage: firstMessage || undefined,
         runNow
       }
       const res = await api.post('/tasks', body)
@@ -474,7 +497,6 @@ export default function TaskNewPage() {
               <Tag color="blue">{SCENARIOS.find((s) => s.value === scenarioKey)?.label.split('（')[0]}</Tag>
               <Tag color={priority === 'P0' ? 'red' : priority === 'P1' ? 'orange' : 'default'}>{priority}</Tag>
               <Tag color="purple">{DEFS[scenarioKey]?.level}</Tag>
-              <Tag>agentLevel</Tag>
             </div>
             <div style={{ fontWeight: 600, marginBottom: 6 }}>{title}</div>
             {Object.entries(objectPreview).map(([k, v]) => (

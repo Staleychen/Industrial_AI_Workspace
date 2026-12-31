@@ -14,18 +14,18 @@ export function buildSystemSeed(db) {
   // ================= MES =================
   const productionOrders = [
     { order_no: 'MO-20261228-PM01', product: '高炉喷吹煤粉', line: '一号喷煤线', plan_qty: 3600, done_qty: 3180, unit: 't', progress_pct: 88, status: '进行中', priority: '高', planned_start: '2026-12-28 08:00', planned_end: '2026-12-30 08:00', customer: '炼铁厂（内部）', so_no: 'SO-2026-021', equipment_code: 'M-101', remark: '主设备 M-101 磨机，日产能约 1800 t' },
-    { order_no: 'MO-20261228-01', product: '烧结齿轮坯', line: '烧结线', plan_qty: 1200, done_qty: 1180, unit: '件', progress_pct: 98, status: '进行中', priority: '高', planned_start: '2026-12-28 08:00', planned_end: '2026-12-28 20:00', customer: '华东重工装备', so_no: 'SO-2026-018', equipment_code: 'K-201', remark: '批次 B20261228 待检；发现裂纹 18 件' },
+    { order_no: 'MO-20261228-01', product: '烧结齿轮坯', line: '烧结线', plan_qty: 1200, done_qty: 1180, unit: '件', progress_pct: 98, status: '进行中', priority: '高', planned_start: '2026-12-28 08:00', planned_end: '2026-12-28 20:00', customer: '华东重工装备', so_no: 'SO-2026-017', equipment_code: 'K-201', remark: '批次 B20261228 待检；发现裂纹 18 件' },
     { order_no: 'MO-20261229-02', product: '烧结齿轮坯', line: '烧结线', plan_qty: 900, done_qty: 0, unit: '件', progress_pct: 0, status: '待排产', priority: '中', planned_start: '2026-12-29 08:00', planned_end: '2026-12-29 20:00', customer: '江淮传动科技', so_no: 'SO-2026-019', equipment_code: 'K-201', remark: '等料：烧结矿粉缺口 2000 kg' },
     { order_no: 'MO-20261230-03', product: '液压缸毛坯', line: '机加一线', plan_qty: 500, done_qty: 0, unit: '件', progress_pct: 0, status: '待排产', priority: '高', planned_start: '2026-12-31 08:00', planned_end: '2027-01-02 20:00', customer: '徐工液压', so_no: 'SO-2026-020', equipment_code: 'P-301', remark: '缺料：合金钢棒料缺口 300 件，预计 2027-01-04 到货' },
     { order_no: 'MO-20261231-04', product: '液压缸毛坯', line: '机加一线', plan_qty: 300, done_qty: 0, unit: '件', progress_pct: 0, status: '待排产', priority: '中', planned_start: '2027-01-03 08:00', planned_end: '2027-01-04 20:00', customer: '三一重装', so_no: 'SO-2026-022', equipment_code: 'P-301', remark: '' },
     { order_no: 'MO-20261227-05', product: '烧结齿轮坯', line: '烧结线', plan_qty: 600, done_qty: 420, unit: '件', progress_pct: 70, status: '进行中', priority: '中', planned_start: '2026-12-27 08:00', planned_end: '2026-12-29 08:00', customer: '华东重工装备', so_no: 'SO-2026-017', equipment_code: 'K-201', remark: '缺料风险：石墨润滑剂库存 70 kg，需求 120 kg' },
     { order_no: 'MO-20261225-06', product: '烧结齿轮坯', line: '烧结线', plan_qty: 1100, done_qty: 1080, unit: '件', progress_pct: 100, status: '已完成', priority: '中', planned_start: '2026-12-25 08:00', planned_end: '2026-12-25 19:00', customer: '江淮传动科技', so_no: 'SO-2026-015', equipment_code: 'K-201', remark: '' },
     { order_no: 'MO-20261226-08', product: '液压缸毛坯', line: '机加一线', plan_qty: 280, done_qty: 276, unit: '件', progress_pct: 100, status: '已完成', priority: '低', planned_start: '2026-12-26 08:00', planned_end: '2026-12-26 18:30', customer: '徐工液压', so_no: 'SO-2026-016', equipment_code: 'P-301', remark: '' },
-    { order_no: 'MO-20261217-11', product: '烧结齿轮坯', line: '烧结线', plan_qty: 1180, done_qty: 1180, unit: '件', progress_pct: 100, status: '已完成', priority: '中', planned_start: '2026-12-17 08:10', planned_end: '2026-12-17 16:40', customer: '华东重工装备', so_no: 'SO-2026-011', equipment_code: 'K-201', remark: '批次 B20261217' },
-    { order_no: 'MO-20261218-12', product: '烧结齿轮坯', line: '烧结线', plan_qty: 1200, done_qty: 1200, unit: '件', progress_pct: 100, status: '已完成', priority: '中', planned_start: '2026-12-18 08:05', planned_end: '2026-12-18 17:20', customer: '华东重工装备', so_no: 'SO-2026-012', equipment_code: 'K-201', remark: '批次 B20261218 出现裂纹 18 件' },
-    { order_no: 'MO-20261219-13', product: '烧结齿轮坯', line: '烧结线', plan_qty: 1210, done_qty: 1210, unit: '件', progress_pct: 100, status: '已完成', priority: '中', planned_start: '2026-12-19 08:12', planned_end: '2026-12-19 16:35', customer: '江淮传动科技', so_no: 'SO-2026-013', equipment_code: 'K-201', remark: '批次 B20261219' },
-    { order_no: 'MO-20261224-14', product: '烧结齿轮坯', line: '烧结线', plan_qty: 1185, done_qty: 1185, unit: '件', progress_pct: 100, status: '已完成', priority: '中', planned_start: '2026-12-24 08:00', planned_end: '2026-12-24 16:50', customer: '华东重工装备', so_no: 'SO-2026-014', equipment_code: 'K-201', remark: '批次 B20261224' },
-    { order_no: 'MO-20261226-15', product: '烧结齿轮坯', line: '烧结线', plan_qty: 1195, done_qty: 1195, unit: '件', progress_pct: 100, status: '已完成', priority: '中', planned_start: '2026-12-26 08:08', planned_end: '2026-12-26 17:05', customer: '江淮传动科技', so_no: 'SO-2026-016B', equipment_code: 'K-201', remark: '批次 B20261226' }
+    { order_no: 'MO-20261217-11', product: '烧结齿轮坯', line: '烧结线', plan_qty: 1180, done_qty: 1180, unit: '件', progress_pct: 100, status: '已完成', priority: '中', planned_start: '2026-12-17 08:10', planned_end: '2026-12-17 16:40', customer: '华东重工装备', so_no: 'SO-2026-017', equipment_code: 'K-201', remark: '批次 B20261217' },
+    { order_no: 'MO-20261218-12', product: '烧结齿轮坯', line: '烧结线', plan_qty: 1200, done_qty: 1200, unit: '件', progress_pct: 100, status: '已完成', priority: '中', planned_start: '2026-12-18 08:05', planned_end: '2026-12-18 17:20', customer: '华东重工装备', so_no: 'SO-2026-018', equipment_code: 'K-201', remark: '批次 B20261218：烧结裂纹 18 件，FPY 98.5%（1182/1200）' },
+    { order_no: 'MO-20261219-13', product: '烧结齿轮坯', line: '烧结线', plan_qty: 1210, done_qty: 1210, unit: '件', progress_pct: 100, status: '已完成', priority: '中', planned_start: '2026-12-19 08:12', planned_end: '2026-12-19 16:35', customer: '江淮传动科技', so_no: 'SO-2026-015', equipment_code: 'K-201', remark: '批次 B20261219' },
+    { order_no: 'MO-20261224-14', product: '烧结齿轮坯', line: '烧结线', plan_qty: 1185, done_qty: 1185, unit: '件', progress_pct: 100, status: '已完成', priority: '中', planned_start: '2026-12-24 08:00', planned_end: '2026-12-24 16:50', customer: '江淮传动科技', so_no: 'SO-2026-019', equipment_code: 'K-201', remark: '批次 B20261224' },
+    { order_no: 'MO-20261226-15', product: '烧结齿轮坯', line: '烧结线', plan_qty: 1195, done_qty: 1195, unit: '件', progress_pct: 100, status: '已完成', priority: '中', planned_start: '2026-12-26 08:08', planned_end: '2026-12-26 17:05', customer: '江淮传动科技', so_no: 'SO-2026-015', equipment_code: 'K-201', remark: '批次 B20261226' }
   ]
   productionOrders.forEach((o) => add('conn_mes', 'production_orders', o.order_no, o))
 
@@ -49,18 +49,23 @@ export function buildSystemSeed(db) {
   workReports.forEach((r) => add('conn_mes', 'work_reports', r.report_no, r))
 
   const batchRows = rows(db, 'SELECT * FROM batches')
-  const batchOrderMap = { B20261217: 'MO-20261217-11', B20261218: 'MO-20261218-12', B20261219: 'MO-20261219-13', B20261224: 'MO-20261224-14', B20261226: 'MO-20261226-15' }
+  const batchOrderMap = { B20261217: 'MO-20261217-11', B20261218: 'MO-20261218-12', B20261219: 'MO-20261219-13', B20261224: 'MO-20261224-14', B20261226: 'MO-20261226-15', B20261228: 'MO-20261228-01' }
+  const materialLotMap = { B20261218: 'L20261215-02', B20261228: 'L20261226-01' }
   batchRows.forEach((b) => {
     const good = Math.round(b.qty * b.fpy)
+    const qualityStatus = b.batch_no === 'B20261218'
+      ? '待处置（隔离）'
+      : b.batch_no === 'B20261228'
+        ? '待检'
+        : b.fpy < 0.95 ? '待处置（隔离）' : b.fpy < 0.97 ? '待检' : '合格'
     add('conn_mes', 'batches', b.batch_no, {
       batch_no: b.batch_no, order_no: batchOrderMap[b.batch_no] || '—', product: b.product, line: b.line,
       qty: b.qty, good_qty: good, fpy: b.fpy,
-      quality_status: b.fpy < 0.95 ? '待处置（隔离）' : b.fpy < 0.97 ? '待检' : '合格',
-      material_lot: b.batch_no === 'B20261218' ? 'L20261215-02' : 'L20261216-01', start_at: b.start_at,
+      quality_status: qualityStatus,
+      material_lot: materialLotMap[b.batch_no] || 'L20261216-01', start_at: b.start_at,
       params: parseJson(b.params_json, {})
     })
   })
-  add('conn_mes', 'batches', 'B20261228', { batch_no: 'B20261228', order_no: 'MO-20261228-01', product: '烧结齿轮坯', line: '烧结线', qty: 1180, good_qty: 1162, fpy: 0.985, quality_status: '待检', material_lot: 'L20261226-01', start_at: '2026-12-28 09:30', params: { 烧结温度: 1168, 冷却速率: 31.5, 保温时间: 43, 配碳量: 4.42 } })
   rows(db, 'SELECT * FROM kpi_daily ORDER BY date ASC').forEach((k) => {
     add('conn_mes', 'daily_output', k.date, { date: k.date, output_qty: k.output_qty, oee: k.oee, fpy: k.fpy, downtime_min: k.downtime_min })
   })
@@ -107,12 +112,12 @@ export function buildSystemSeed(db) {
     { material_code: 'SP-0101', material_name: '主轴承 23244CC/W33', warehouse: '备件库A', location: 'A-02-03', qty: 3, unit: '套', reserved_qty: 0, available_qty: 3, safety_stock: 2, status: '正常', last_movement_date: '2026-12-20' },
     { material_code: 'SP-0102', material_name: '主轴承 23248CC/W33', warehouse: '备件库A', location: 'A-02-04', qty: 0, unit: '套', reserved_qty: 0, available_qty: 0, safety_stock: 1, status: '缺货', last_movement_date: '2026-12-01' },
     { material_code: 'SP-0103', material_name: '锂基润滑脂 NLGI 2 号', warehouse: '备件库A', location: 'A-05-01', qty: 48, unit: 'kg', reserved_qty: 0, available_qty: 48, safety_stock: 50, status: '低于安全库存', last_movement_date: '2026-12-24' },
-    { material_code: 'SP-0104', material_name: '骨架油封 180×220×18', warehouse: '备件库A', location: 'A-03-02', qty: 24, unit: '件', reserved_qty: 0, available_qty: 24, safety_stock: 20, status: '正常', last_movement_date: '2026-12-26' },
+    { material_code: 'SP-0104', material_name: '骨架油封 180×220×18', warehouse: '备件库A', location: 'A-03-02', qty: 54, unit: '件', reserved_qty: 0, available_qty: 54, safety_stock: 20, status: '正常', last_movement_date: '2026-12-28' },
     { material_code: 'RM-0001', material_name: '烧结矿粉', warehouse: '原料库B', location: 'B-01-02', qty: 38000, unit: 'kg', reserved_qty: 0, available_qty: 38000, safety_stock: 30000, status: '正常', last_movement_date: '2026-12-28' },
     { material_code: 'RM-0002', material_name: '合金添加剂', warehouse: '原料库B', location: 'B-03-01', qty: 650, unit: 'kg', reserved_qty: 0, available_qty: 650, safety_stock: 500, status: '正常', last_movement_date: '2026-12-27' },
     { material_code: 'RM-0003', material_name: '合金钢棒料', warehouse: '原料库B', location: 'B-04-01', qty: 200, unit: '件', reserved_qty: 0, available_qty: 200, safety_stock: 400, status: '低于安全库存', last_movement_date: '2026-12-24' },
     { material_code: 'RM-0004', material_name: '石墨润滑剂', warehouse: '原料库B', location: 'B-05-02', qty: 70, unit: 'kg', reserved_qty: 0, available_qty: 70, safety_stock: 100, status: '低于安全库存', last_movement_date: '2026-12-26' },
-    { material_code: 'FG-1001', material_name: '烧结齿轮坯', warehouse: '成品库C', location: 'C-02-01', qty: 86, unit: '件', reserved_qty: 86, available_qty: 0, safety_stock: 100, status: '冻结', last_movement_date: '2026-12-28' },
+    { material_code: 'FG-1001', material_name: '烧结齿轮坯', warehouse: '成品库C', location: 'C-02-01', qty: 1996, unit: '件', reserved_qty: 86, available_qty: 1910, safety_stock: 100, status: '部分冻结', last_movement_date: '2026-12-28' },
     { material_code: 'FG-1002', material_name: '液压缸毛坯', warehouse: '成品库C', location: 'C-04-02', qty: 120, unit: '件', reserved_qty: 0, available_qty: 120, safety_stock: 40, status: '正常', last_movement_date: '2026-12-26' },
     { material_code: 'PK-0001', material_name: '包装箱', warehouse: '辅料库A', location: 'A-06-01', qty: 96, unit: '个', reserved_qty: 0, available_qty: 96, safety_stock: 100, status: '低于安全库存', last_movement_date: '2026-12-26' },
     { material_code: 'FG-1003', material_name: '高炉喷吹煤粉', warehouse: '成品库C', location: 'C-01-01', qty: 3200, unit: 't', reserved_qty: 0, available_qty: 3200, safety_stock: 800, status: '正常', last_movement_date: '2026-12-28' }
@@ -146,9 +151,9 @@ export function buildSystemSeed(db) {
   const salesOrders = [
     { so_no: 'SO-2026-015', customer: '江淮传动科技', product: '烧结齿轮坯', qty: 1100, unit: '件', unit_price: 245, amount: 269500, order_date: '2026-12-10', due_date: '2026-12-26', status: '已发货', priority: '中', linked_order: 'MO-20261225-06' },
     { so_no: 'SO-2026-016', customer: '徐工液压', product: '液压缸毛坯', qty: 280, unit: '件', unit_price: 560, amount: 156800, order_date: '2026-12-12', due_date: '2026-12-26', status: '已发货', priority: '中', linked_order: 'MO-20261226-08' },
-    { so_no: 'SO-2026-017', customer: '华东重工装备', product: '烧结齿轮坯', qty: 600, unit: '件', unit_price: 248, amount: 148800, order_date: '2026-12-15', due_date: '2026-12-30', status: '生产中', priority: '高', linked_order: 'MO-20261227-05' },
-    { so_no: 'SO-2026-018', customer: '华东重工装备', product: '烧结齿轮坯', qty: 1200, unit: '件', unit_price: 245, amount: 294000, order_date: '2026-12-16', due_date: '2026-12-30', status: '生产中', priority: '紧急', linked_order: 'MO-20261228-01', remark: '客诉 CC-2026-018 关联批次 B20261218' },
-    { so_no: 'SO-2026-019', customer: '江淮传动科技', product: '烧结齿轮坯', qty: 900, unit: '件', unit_price: 245, amount: 220500, order_date: '2026-12-18', due_date: '2027-01-02', status: '待排产', priority: '中', linked_order: 'MO-20261229-02' },
+    { so_no: 'SO-2026-017', customer: '华东重工装备', product: '烧结齿轮坯', qty: 1800, unit: '件', unit_price: 245, amount: 441000, order_date: '2026-12-15', due_date: '2026-12-30', status: '生产中', priority: '高', linked_order: 'MO-20261228-01', remark: '含 MO-20261227-05 600 件与 MO-20261228-01 1200 件两批交付' },
+    { so_no: 'SO-2026-018', customer: '华东重工装备', product: '烧结齿轮坯', qty: 1200, unit: '件', unit_price: 245, amount: 294000, order_date: '2026-12-16', due_date: '2026-12-30', status: '生产中', priority: '紧急', linked_order: 'MO-20261218-12' },
+    { so_no: 'SO-2026-019', customer: '江淮传动科技', product: '烧结齿轮坯', qty: 900, unit: '件', unit_price: 245, amount: 220500, order_date: '2026-12-18', due_date: '2027-01-02', status: '待排产', priority: '中', linked_order: 'MO-20261229-02', remark: '含批次 B20261224（客户：江淮传动科技）' },
     { so_no: 'SO-2026-020', customer: '徐工液压', product: '液压缸毛坯', qty: 500, unit: '件', unit_price: 560, amount: 280000, order_date: '2026-12-19', due_date: '2026-12-31', status: '待排产', priority: '高', linked_order: 'MO-20261230-03', remark: '缺料：合金钢棒料延迟到货 4 天' },
     { so_no: 'SO-2026-021', customer: '炼铁厂（内部）', product: '高炉喷吹煤粉', qty: 5400, unit: 't', unit_price: 520, amount: 2808000, order_date: '2026-12-20', due_date: '2026-12-31', status: '生产中', priority: '高', linked_order: 'MO-20261228-PM01' },
     { so_no: 'SO-2026-022', customer: '三一重装', product: '液压缸毛坯', qty: 300, unit: '件', unit_price: 560, amount: 168000, order_date: '2026-12-22', due_date: '2027-01-05', status: '待排产', priority: '中', linked_order: 'MO-20261231-04' }
@@ -264,7 +269,6 @@ export function buildSystemSeed(db) {
   rows(db, 'SELECT * FROM quality_defects').forEach((d) => {
     add('conn_qms', 'defects', d.code, { code: d.code, batch_no: d.batch_no, product: d.product, defect_type: d.defect_type, qty: d.qty, severity: d.severity, station: d.station, status: d.status, found_at: d.found_at, description: d.description })
   })
-  add('conn_qms', 'defects', 'QF-20261228-01', { code: 'QF-20261228-01', batch_no: 'B20261228', product: '烧结齿轮坯', defect_type: '烧结裂纹', qty: 18, severity: '高', station: '烧结炉出口', status: '处理中', found_at: '2026-12-28 16:50', description: '抽检发现端面细小裂纹，批次待检隔离' })
 
   rows(db, 'SELECT * FROM customer_complaints').forEach((c) => add('conn_qms', 'complaints', c.code, { code: c.code, customer: c.customer, batch_no: c.batch_no, product: c.product, symptom: c.symptom, occurred_at: c.occurred_at, status: c.status, description: c.description }))
 
@@ -326,15 +330,15 @@ export function buildSystemSeed(db) {
   })
 
   const cmmsInspections = [
-    { record_no: 'INS-20261228-01', equipment_code: 'M-101', item: '振动检测', point: '主轴承 X 向', standard: '≤4.5 mm/s', value: '7.18 mm/s', result: '异常', inspector: '王建国', inspected_at: '2026-12-28 02:20', shift: '夜班', remark: '超过报警阈值 7.1 mm/s' },
-    { record_no: 'INS-20261228-02', equipment_code: 'M-101', item: '轴承温度', point: '主轴承', standard: '≤75℃', value: '79.2℃', result: '异常', inspector: '王建国', inspected_at: '2026-12-28 02:20', shift: '夜班', remark: '超过预警阈值 4.2℃' },
-    { record_no: 'INS-20261228-03', equipment_code: 'M-101', item: '油质检查', point: '润滑油站', standard: '水分 ≤0.1%', value: '0.16%', result: '异常', inspector: '张明远', inspected_at: '2026-12-28 08:10', shift: '白班', remark: '疑似密封泄漏，已取样送 LIMS' },
-    { record_no: 'INS-20261228-04', equipment_code: 'F-101', item: '振动检测', point: '风机轴承', standard: '≤4.5 mm/s', value: '2.3 mm/s', result: '正常', inspector: '李海', inspected_at: '2026-12-28 08:20', shift: '白班', remark: '' },
+    { record_no: 'INS-20261228-01', equipment_code: 'M-101', item: '振动检测', point: '主轴承 X 向', standard: '≤4.5 mm/s', value: '7.611 mm/s', result: '异常', inspector: '王建国', inspected_at: '2026-12-28 02:20', shift: '夜班', remark: '超过报警阈值 7.1 mm/s' },
+    { record_no: 'INS-20261228-02', equipment_code: 'M-101', item: '轴承温度', point: '主轴承', standard: '≤75℃', value: '79.633℃', result: '异常', inspector: '王建国', inspected_at: '2026-12-28 02:20', shift: '夜班', remark: '超过预警阈值 4.633℃' },
+    { record_no: 'INS-20261228-03', equipment_code: 'M-101', item: '油质检查', point: '润滑油站', standard: '水分 ≤0.1%', value: '0.214%', result: '异常', inspector: '张明远', inspected_at: '2026-12-28 08:10', shift: '白班', remark: '超过报警阈值 0.2%，疑似密封泄漏，已取样送 LIMS' },
+    { record_no: 'INS-20261228-04', equipment_code: 'F-101', item: '振动检测', point: '风机轴承', standard: '≤4.5 mm/s', value: '1.99 mm/s', result: '正常', inspector: '李海', inspected_at: '2026-12-28 08:20', shift: '白班', remark: '' },
     { record_no: 'INS-20261218-05', equipment_code: 'K-201', item: '工艺参数点检', point: '烧结一区', standard: '1130~1165℃', value: '1185℃', result: '异常', inspector: '赵磊', inspected_at: '2026-12-18 10:00', shift: '白班', remark: '超上限 20℃，批次 B20261218' },
     { record_no: 'INS-20261218-06', equipment_code: 'K-201', item: '冷却速率点检', point: '冷却段', standard: '20~30℃/min', value: '38℃/min', result: '异常', inspector: '赵磊', inspected_at: '2026-12-18 11:30', shift: '白班', remark: '超上限 8℃/min' },
-    { record_no: 'INS-20261228-07', equipment_code: 'C-201', item: '排气温度', point: '空压机出口', standard: '≤95℃', value: '78℃', result: '正常', inspector: '王建国', inspected_at: '2026-12-28 08:40', shift: '白班', remark: '' },
+    { record_no: 'INS-20261228-07', equipment_code: 'C-201', item: '排气温度', point: '空压机出口', standard: '≤95℃', value: '78.06℃', result: '正常', inspector: '王建国', inspected_at: '2026-12-28 08:40', shift: '白班', remark: '' },
     { record_no: 'INS-20261228-08', equipment_code: 'V-201', item: '动作试验', point: '热风阀', standard: '开关时间 ≤30s', value: '22s', result: '正常', inspector: '周涛', inspected_at: '2026-12-28 09:00', shift: '白班', remark: '' },
-    { record_no: 'INS-20261227-09', equipment_code: 'P-301', item: '液压压力', point: '主油缸', standard: '16~22 MPa', value: '19.2 MPa', result: '正常', inspector: '刘洋', inspected_at: '2026-12-27 14:10', shift: '中班', remark: '' },
+    { record_no: 'INS-20261227-09', equipment_code: 'P-301', item: '液压压力', point: '主油缸', standard: '16~22 MPa', value: '18.985 MPa', result: '正常', inspector: '刘洋', inspected_at: '2026-12-27 14:10', shift: '中班', remark: '' },
     { record_no: 'INS-20261227-10', equipment_code: 'H-301', item: '炉体温度', point: '炉缸侧壁', standard: '≤420℃', value: '356℃', result: '正常', inspector: '周涛', inspected_at: '2026-12-27 08:30', shift: '白班', remark: '' },
     { record_no: 'INS-20261226-11', equipment_code: 'M-101', item: '振动检测', point: '主轴承 X 向', standard: '≤4.5 mm/s', value: '4.1 mm/s', result: '正常', inspector: '王建国', inspected_at: '2026-12-26 02:10', shift: '夜班', remark: '接近预警值，持续关注' },
     { record_no: 'INS-20261225-12', equipment_code: 'K-201', item: '烧结温度点检', point: '烧结二区', standard: '1130~1165℃', value: '1152℃', result: '正常', inspector: '赵磊', inspected_at: '2026-12-25 10:20', shift: '白班', remark: '' }
@@ -355,7 +359,7 @@ export function buildSystemSeed(db) {
     { part_code: 'SP-0101', name: '主轴承 23244CC/W33', spec: 'φ220×400×144', stock_qty: 3, safety_stock: 2, unit: '套', location: '备件库A-A-02-03', unit_price: 6800, supplier: '瓦轴集团', lead_time_days: 25, status: '正常' },
     { part_code: 'SP-0102', name: '主轴承 23248CC/W33', spec: 'φ240×440×160（升级件）', stock_qty: 0, safety_stock: 1, unit: '套', location: '备件库A-A-02-04', unit_price: 6980, supplier: '瓦轴集团', lead_time_days: 25, status: '缺货' },
     { part_code: 'SP-0103', name: '锂基润滑脂 NLGI 2 号', spec: '极压锂基脂', stock_qty: 48, safety_stock: 50, unit: 'kg', location: '备件库A-A-05-01', unit_price: 42, supplier: '长城润滑', lead_time_days: 5, status: '偏低' },
-    { part_code: 'SP-0104', name: '骨架油封 180×220×18', spec: '双唇丁腈橡胶', stock_qty: 24, safety_stock: 20, unit: '件', location: '备件库A-A-03-02', unit_price: 65, supplier: '派克密封', lead_time_days: 7, status: '正常' },
+    { part_code: 'SP-0104', name: '骨架油封 180×220×18', spec: '双唇丁腈橡胶', stock_qty: 54, safety_stock: 20, unit: '件', location: '备件库A-A-03-02', unit_price: 65, supplier: '派克密封', lead_time_days: 7, status: '正常' },
     { part_code: 'SP-0201', name: '磨辊辊套', spec: 'ZG65Mn φ1600', stock_qty: 2, safety_stock: 1, unit: '件', location: '备件库A-B-01-01', unit_price: 28000, supplier: '中信重工', lead_time_days: 40, status: '正常' },
     { part_code: 'SP-0301', name: '扬料板', spec: '耐热钢 1200×400×20', stock_qty: 16, safety_stock: 12, unit: '件', location: '备件库A-C-02-02', unit_price: 1200, supplier: '江苏耐磨', lead_time_days: 15, status: '正常' },
     { part_code: 'SP-0401', name: '离心风机叶轮', spec: 'F-101 专用', stock_qty: 1, safety_stock: 1, unit: '件', location: '备件库A-B-03-01', unit_price: 18500, supplier: '金通风机', lead_time_days: 30, status: '正常' },
@@ -364,7 +368,7 @@ export function buildSystemSeed(db) {
   spareParts.forEach((s) => add('conn_cmms', 'spare_parts', s.part_code, s))
 
   const faults = [
-    { fault_no: 'FL-2025-1108-01', equipment_code: 'M-101', fault_type: '轴承故障', symptom: '振动 7.4 mm/s、温度 82℃', root_cause: '主轴承外圈滚道剥落、润滑不良', occurred_at: '2025-11-08', downtime_min: 360, repair_hours: 6, status: '已修复', linked_work_order: '—' },
+    { fault_no: 'FL-2025-1108-01', equipment_code: 'M-101', fault_type: '轴承故障', symptom: '振动 7.4 mm/s、温度 82℃', root_cause: '主轴承外圈滚道剥落、润滑不良', occurred_at: '2025-11-08', downtime_min: 360, repair_hours: 6, status: '已修复', linked_work_order: 'WO-2025-0148' },
     { fault_no: 'FL-2026-0718-01', equipment_code: 'M-101', fault_type: '润滑故障', symptom: '回油温度偏高', root_cause: '润滑脂加注不足', occurred_at: '2026-07-18', downtime_min: 45, repair_hours: 1, status: '已修复', linked_work_order: '—' },
     { fault_no: 'FL-2026-1222-01', equipment_code: 'C-201', fault_type: '冷却系统', symptom: '排气温度升高', root_cause: '冷却水流量偏低', occurred_at: '2026-12-22', downtime_min: 50, repair_hours: 1.2, status: '已修复', linked_work_order: 'WO-2026-0155' },
     { fault_no: 'FL-2026-1203-01', equipment_code: 'K-201', fault_type: '工艺设备', symptom: '烧结温度波动 ±15℃', root_cause: '风量调节阀执行机构滞后', occurred_at: '2026-12-03', downtime_min: 45, repair_hours: 1.5, status: '已修复', linked_work_order: 'WO-2026-0151' },
@@ -400,8 +404,8 @@ export function buildSystemSeed(db) {
   samples.forEach((s) => add('conn_lims', 'samples', s.sample_no, s))
 
   const oilTests = [
-    { test_no: 'OILT-20261228-01', sample_no: 'OIL-20261228-01', equipment_code: 'M-101', moisture_pct: 0.16, fe_ppm: 92, viscosity_40c: 146, acid_value: 1.48, result: '异常', conclusion: '水分超限（≤0.1%），铁磁性磨粒升高，提示润滑劣化或密封泄漏', tested_by: '王工（化验）', tested_at: '2026-12-28 10:20' },
-    { test_no: 'OILT-20261227-02', sample_no: 'OIL-20261227-02', equipment_code: 'M-101', moisture_pct: 0.14, fe_ppm: 86, viscosity_40c: 144, acid_value: 1.42, result: '异常', conclusion: '水分与铁谱升高，建议停机检查', tested_by: '王工（化验）', tested_at: '2026-12-27 11:00' },
+    { test_no: 'OILT-20261228-01', sample_no: 'OIL-20261228-01', equipment_code: 'M-101', moisture_pct: 0.214, fe_ppm: 92, viscosity_40c: 146, acid_value: 1.48, result: '异常', conclusion: '水分 0.214% 超过报警阈值（0.2%），铁磁性磨粒升高，提示润滑劣化或密封泄漏', tested_by: '王工（化验）', tested_at: '2026-12-28 10:20' },
+    { test_no: 'OILT-20261227-02', sample_no: 'OIL-20261227-02', equipment_code: 'M-101', moisture_pct: 0.14, fe_ppm: 86, viscosity_40c: 144, acid_value: 1.42, result: '异常', conclusion: '水分 0.14% 超过预警值（0.1%）、铁谱升高，建议停机检查', tested_by: '王工（化验）', tested_at: '2026-12-27 11:00' },
     { test_no: 'OILT-20261120-01', sample_no: 'OIL-20261120-01', equipment_code: 'M-101', moisture_pct: 0.04, fe_ppm: 22, viscosity_40c: 136, acid_value: 0.86, result: '正常', conclusion: '各项指标正常', tested_by: '王工（化验）', tested_at: '2026-11-20 14:30' },
     { test_no: 'OILT-20261022-01', sample_no: 'OIL-20261022-01', equipment_code: 'M-101', moisture_pct: 0.035, fe_ppm: 20, viscosity_40c: 138, acid_value: 0.82, result: '正常', conclusion: '各项指标正常', tested_by: '王工（化验）', tested_at: '2026-10-22 15:00' },
     { test_no: 'OILT-20261220-01', sample_no: 'OIL-20261220-01', equipment_code: 'C-201', moisture_pct: 0.03, fe_ppm: 18, viscosity_40c: 68, acid_value: 0.35, result: '正常', conclusion: '各项指标正常', tested_by: '王工（化验）', tested_at: '2026-12-20 14:10' },
@@ -444,7 +448,7 @@ export function buildSystemSeed(db) {
     tagRows.push({ tag: s.tag, equipment_code: s.equipment_code, name: s.name, value: ev.lastValue, unit: s.unit, quality: 'good', alarm_state: alarmState, warn_high: s.warn_high, alarm_high: s.alarm_high, update_time: now, sensor_id: s.id })
   }
   tagRows.push({ tag: 'GT-CO-01', equipment_code: 'H-301', name: '高炉煤气区域 CO 浓度', value: 18, unit: 'ppm', quality: 'good', alarm_state: '正常', warn_high: 24, alarm_high: 50, update_time: now, sensor_id: '' })
-  tagRows.push({ tag: 'GT-GAS-PRES', equipment_code: 'H-301', name: '高炉煤气管网压力', value: 8.2, unit: 'kPa', quality: 'good', alarm_state: '正常', warn_high: 6, alarm_high: 12, update_time: now, sensor_id: '' })
+  tagRows.push({ tag: 'GT-GAS-PRES', equipment_code: 'H-301', name: '高炉煤气管网压力', value: 8.2, unit: 'kPa', quality: 'good', alarm_state: '预警', warn_high: 6, alarm_high: 12, update_time: now, sensor_id: '' })
   tagRows.forEach((t) => add('conn_scada', 'tags', t.tag, t))
 
   rows(db, 'SELECT a.*, e.code AS equipment_code FROM alarms a LEFT JOIN equipment e ON e.id = a.equipment_id').forEach((a) => {
@@ -501,7 +505,7 @@ export function buildSystemSeed(db) {
     { topic: 'spBv1.0/SITE1/DDATA/EDGE-01/C201', edge_node: 'SITE1/EDGE-01', device: 'C201', message_type: 'DDATA', qos: 0, retained: '否', message_count: 1580, last_message_at: now },
     { topic: 'spBv1.0/SITE1/DDATA/EDGE-01/H301', edge_node: 'SITE1/EDGE-01', device: 'H301', message_type: 'DDATA', qos: 1, retained: '否', message_count: 2260, last_message_at: now },
     { topic: 'spBv1.0/SITE1/DBIRTH/EDGE-01/M101', edge_node: 'SITE1/EDGE-01', device: 'M101', message_type: 'DBIRTH', qos: 1, retained: '是', message_count: 3, last_message_at: '2026-12-28 00:00' },
-    { topic: 'spBv1.0/SITE1/NDATA/EDGE-01', edge_node: 'SITE1/EDGE-01', device: '—', message_type: 'NDATA', qos: 1, retained: '否', message_count: 860, last_message_at: now },
+    { topic: 'spBv1.0/SITE1/NDATA/EDGE-01', edge_node: 'SITE1/EDGE-01', device: '—', message_type: 'NDATA', qos: 1, retained: '否', message_count: 862, last_message_at: now },
     { topic: 'spBv1.0/SITE1/STATE/EDGE-01', edge_node: 'SITE1/EDGE-01', device: '—', message_type: 'STATE', qos: 1, retained: '是', message_count: 6, last_message_at: '2026-12-28 00:00' },
     { topic: 'spBv1.0/SITE2/DDATA/EDGE-02/P301', edge_node: 'SITE2/EDGE-02', device: 'P301', message_type: 'DDATA', qos: 0, retained: '否', message_count: 920, last_message_at: now }
   ]
@@ -575,7 +579,7 @@ export function buildSystemSeed(db) {
   const stockRows = [
     { sku: 'WH-A-SP-0101-01', material_code: 'SP-0101', name: '主轴承 23244CC/W33', batch_no: '—', qty: 3, unit: '套', location: 'A-02-03', warehouse: '备件库A', production_date: '—', expiry_date: '—', status: '正常', owner: '王敏' },
     { sku: 'WH-A-SP-0103-01', material_code: 'SP-0103', name: '锂基润滑脂 NLGI 2 号', batch_no: 'L20261209-01', qty: 48, unit: 'kg', location: 'A-05-01', warehouse: '备件库A', production_date: '2026-11-20', expiry_date: '2027-06-30', status: '正常', owner: '王敏' },
-    { sku: 'WH-A-SP-0104-01', material_code: 'SP-0104', name: '骨架油封 180×220×18', batch_no: '—', qty: 24, unit: '件', location: 'A-03-02', warehouse: '备件库A', production_date: '—', expiry_date: '—', status: '正常', owner: '王敏' },
+    { sku: 'WH-A-SP-0104-01', material_code: 'SP-0104', name: '骨架油封 180×220×18', batch_no: '—', qty: 54, unit: '件', location: 'A-03-02', warehouse: '备件库A', production_date: '—', expiry_date: '—', status: '正常', owner: '王敏' },
     { sku: 'WH-B-RM-0001-01', material_code: 'RM-0001', name: '烧结矿粉', batch_no: 'L20261226-01', qty: 38000, unit: 'kg', location: 'B-01-02', warehouse: '原料库B', production_date: '2026-12-26', expiry_date: '2027-03-26', status: '正常', owner: '李强' },
     { sku: 'WH-B-RM-0002-01', material_code: 'RM-0002', name: '合金添加剂', batch_no: 'L20261225-03', qty: 650, unit: 'kg', location: 'B-03-01', warehouse: '原料库B', production_date: '2026-12-24', expiry_date: '2027-06-24', status: '正常', owner: '李强' },
     { sku: 'WH-B-RM-0003-01', material_code: 'RM-0003', name: '合金钢棒料', batch_no: 'L20261224-01', qty: 200, unit: '件', location: 'B-04-01', warehouse: '原料库B', production_date: '2026-12-20', expiry_date: '—', status: '正常', owner: '李强' },
@@ -591,7 +595,7 @@ export function buildSystemSeed(db) {
   const inbound = [
     { inbound_no: 'IN-20261222-01', type: '采购入库', reference: 'PO-20261210-05', name: '合金添加剂', qty: 600, unit: 'kg', warehouse: '原料库B', location: 'B-03-01', status: '已完成', created_at: '2026-12-27 10:00', completed_at: '2026-12-27 11:20', operator: '李强' },
     { inbound_no: 'IN-20261224-02', type: '采购入库', reference: 'PO-20261218-06', name: '骨架油封 180×220×18', qty: 30, unit: '件', warehouse: '备件库A', location: 'A-03-02', status: '已完成', created_at: '2026-12-28 09:00', completed_at: '2026-12-28 09:40', operator: '王敏' },
-    { inbound_no: 'IN-20261224-03', type: '采购入库', reference: 'PO-20261205-07', name: '锂基润滑脂 NLGI 2 号', qty: 60, unit: 'kg', warehouse: '备件库A', location: 'A-05-01', status: '已完成', created_at: '2026-12-09 10:00', completed_at: '2026-12-09 10:30', operator: '王敏' },
+    { inbound_no: 'IN-20261226-02', type: '其他入库', reference: 'ADJ-20261226-01', name: '烧结矿粉', qty: 40000, unit: 'kg', warehouse: '原料库B', location: 'B-01-02', status: '已完成', created_at: '2026-12-26 09:00', completed_at: '2026-12-26 09:30', operator: '李强' },
     { inbound_no: 'IN-20261225-04', type: '生产入库', reference: 'MO-20261225-06', name: '烧结齿轮坯', qty: 1080, unit: '件', warehouse: '成品库C', location: 'C-01-03', status: '已完成', created_at: '2026-12-25 17:30', completed_at: '2026-12-25 18:10', operator: '张丽' },
     { inbound_no: 'IN-20261228-05', type: '生产入库', reference: 'MO-20261228-01', name: '烧结齿轮坯', qty: 1180, unit: '件', warehouse: '成品库C', location: 'C-02-02', status: '质检中', created_at: '2026-12-28 17:30', completed_at: '', operator: '张丽' },
     { inbound_no: 'IN-20261229-06', type: '采购入库', reference: 'PO-20261226-01', name: '烧结矿粉', qty: 2000, unit: 'kg', warehouse: '原料库B', location: 'B-01-02', status: '待收货', created_at: '2026-12-28 16:00', completed_at: '', operator: '李强' }
@@ -610,13 +614,13 @@ export function buildSystemSeed(db) {
 
   const movements = [
     { move_no: 'MV-20261226-01', time: '2026-12-26 09:30', type: '入库', material: '烧结矿粉', qty: 40000, unit: 'kg', warehouse: '原料库B', reference: 'IN-20261226-02', operator: '李强', balance_after: 78000 },
-    { move_no: 'MV-20261226-02', time: '2026-12-26 10:05', type: '出库', material: '烧结齿轮坯', qty: -12, unit: '件', warehouse: '成品库C', reference: 'OUT-20261226-02', operator: '张丽', balance_after: 86 },
-    { move_no: 'MV-20261226-03', time: '2026-12-26 14:10', type: '出库', material: '烧结齿轮坯', qty: -1100, unit: '件', warehouse: '成品库C', reference: 'OUT-20261226-03', operator: '张丽', balance_after: 310 },
-    { move_no: 'MV-20261227-04', time: '2026-12-27 10:00', type: '入库', material: '合金添加剂', qty: 600, unit: 'kg', warehouse: '原料库B', reference: 'IN-20261222-01', operator: '李强', balance_after: 650 },
+    { move_no: 'MV-20261226-02', time: '2026-12-26 10:05', type: '出库', material: '烧结齿轮坯', qty: -12, unit: '件', warehouse: '成品库C', reference: 'OUT-20261226-02', operator: '张丽', balance_after: 1916 },
+    { move_no: 'MV-20261226-03', time: '2026-12-26 14:10', type: '出库', material: '烧结齿轮坯', qty: -1100, unit: '件', warehouse: '成品库C', reference: 'OUT-20261226-03', operator: '张丽', balance_after: 816 },
+    { move_no: 'MV-20261227-04', time: '2026-12-27 11:20', type: '入库', material: '合金添加剂', qty: 600, unit: 'kg', warehouse: '原料库B', reference: 'IN-20261222-01', operator: '李强', balance_after: 650 },
     { move_no: 'MV-20261228-05', time: '2026-12-28 07:30', type: '出库', material: '烧结矿粉', qty: -40000, unit: 'kg', warehouse: '原料库B', reference: 'OUT-20261228-01', operator: '李强', balance_after: 38000 },
-    { move_no: 'MV-20261228-06', time: '2026-12-28 09:00', type: '入库', material: '骨架油封', qty: 30, unit: '件', warehouse: '备件库A', reference: 'IN-20261224-02', operator: '王敏', balance_after: 24 },
-    { move_no: 'MV-20261228-07', time: '2026-12-28 17:40', type: '入库', material: '烧结齿轮坯', qty: 1180, unit: '件', warehouse: '成品库C', reference: 'IN-20261228-05', operator: '张丽', balance_after: 1180 },
-    { move_no: 'MV-20261225-08', time: '2026-12-25 18:10', type: '入库', material: '烧结齿轮坯', qty: 1080, unit: '件', warehouse: '成品库C', reference: 'IN-20261225-04', operator: '张丽', balance_after: 420 }
+    { move_no: 'MV-20261228-06', time: '2026-12-28 09:40', type: '入库', material: '骨架油封', qty: 30, unit: '件', warehouse: '备件库A', reference: 'IN-20261224-02', operator: '王敏', balance_after: 54 },
+    { move_no: 'MV-20261228-07', time: '2026-12-28 17:40', type: '入库', material: '烧结齿轮坯', qty: 1180, unit: '件', warehouse: '成品库C', reference: 'IN-20261228-05', operator: '张丽', balance_after: 1996 },
+    { move_no: 'MV-20261225-08', time: '2026-12-25 18:10', type: '入库', material: '烧结齿轮坯', qty: 1080, unit: '件', warehouse: '成品库C', reference: 'IN-20261225-04', operator: '张丽', balance_after: 1928 }
   ]
   movements.forEach((m) => add('conn_wms', 'stock_movements', m.move_no, m))
 

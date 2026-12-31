@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { Spin } from 'antd'
 import { useAppDispatch, useAppSelector, setBootstrap, setUser } from './store'
-import { api, setStoredUserId } from './api/client'
+import { api } from './api/client'
 import AppLayout from './layouts/AppLayout'
 import LoginPage from './pages/LoginPage'
 import WorkbenchPage from './pages/WorkbenchPage'
+import HubPage from './pages/HubPage'
 import ChatPage from './pages/ChatPage'
 import TasksPage from './pages/TasksPage'
 import TaskNewPage from './pages/TaskNewPage'
@@ -25,21 +26,18 @@ import GovernancePage from './pages/GovernancePage'
 import ScenariosPage from './pages/ScenariosPage'
 import AccountsPage from './pages/AccountsPage'
 import SettingsPage from './pages/SettingsPage'
+import TwinCampusPage from './pages/TwinCampusPage'
 
 function Protected({ children }: { children: React.ReactElement }) {
-  const userId = useAppSelector((s) => s.session.userId)
   const user = useAppSelector((s) => s.session.user)
-  const bootstrap = useAppSelector((s) => s.session.bootstrap)
-  if (!userId || !user) {
-    // 支持演示/调试链接：/?user=u_equip#/tasks/xxx 自动选择身份（仅在 bootstrap 中存在该用户时生效）
-    const fromQuery = new URLSearchParams(window.location.search).get('user')
-    if (fromQuery && bootstrap?.users?.some((x: any) => x.id === fromQuery)) {
-      return (
-        <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 12 }}>
-          <Spin size="large" />
-          <div className="wb-muted">正在以所选身份进入工作台…</div>
-        </div>
-      )
+  const location = useLocation()
+  if (!user || user.status === '停用') {
+    try {
+      const loggingOut = sessionStorage.getItem('wb_logging_out') === '1'
+      const target = `${location.pathname}${location.search || ''}`
+      if (!loggingOut && target && target !== '/login') sessionStorage.setItem('wb_login_redirect', target)
+    } catch {
+      // ignore
     }
     return <Navigate to="/login" replace />
   }
@@ -49,7 +47,6 @@ function Protected({ children }: { children: React.ReactElement }) {
 export default function App() {
   const dispatch = useAppDispatch()
   const bootstrap = useAppSelector((s) => s.session.bootstrap)
-  const userId = useAppSelector((s) => s.session.userId)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -62,21 +59,15 @@ export default function App() {
       .catch((e) => {
         if (mounted) setError(e.message || '无法连接后端服务')
       })
+    const onExpired = () => {
+      dispatch(setUser(null))
+    }
+    window.addEventListener('wb-auth-expired', onExpired)
     return () => {
       mounted = false
+      window.removeEventListener('wb-auth-expired', onExpired)
     }
   }, [dispatch])
-
-  useEffect(() => {
-    if (!bootstrap || userId) return
-    const fromQuery = new URLSearchParams(window.location.search).get('user')
-    if (!fromQuery) return
-    const u = (bootstrap.users || []).find((x: any) => x.id === fromQuery)
-    if (u) {
-      setStoredUserId(u.id)
-      dispatch(setUser(u))
-    }
-  }, [bootstrap, userId, dispatch])
 
   if (error) {
     return (
@@ -116,7 +107,9 @@ export default function App() {
         }
       >
         <Route index element={<WorkbenchPage />} />
+        <Route path="hub" element={<HubPage />} />
         <Route path="chat" element={<ChatPage />} />
+        <Route path="twin" element={<TwinCampusPage />} />
         <Route path="tasks" element={<TasksPage />} />
         <Route path="tasks/new" element={<TaskNewPage />} />
         <Route path="tasks/:id" element={<TaskDetailPage />} />

@@ -2,12 +2,15 @@ import { rows, one, nowIso, uid, parseJson, toJson, insertRow, updateRow } from 
 import { runTask, searchClauses } from './taskEngine.js'
 import { createTaskRecord } from '../routes/helpers.js'
 import { listApprovals } from './approvalService.js'
+import { canApproveApproval } from './permissions.js'
 import { appendAudit } from './audit.js'
 import { askSystems, askAgent } from './systemQaService.js'
+import { routeHubIntent, listPluginCatalog } from './pluginHubService.js'
 
 function detectSystemQaIntent(text) {
   const t = String(text || '')
-  if (/(读取|查看|汇总|列出|介绍|梳理|盘点|查询|展示).{0,8}(所有|全部|各|每个|11\s*个)?(企业)?系统/.test(t)) return true
+  if (/(读取|查看|汇总|列出|介绍|梳理|盘点|查询|展示).{0,8}(所有|全部|各|每个|11\s*个)(企业)?系统/.test(t)) return true
+  if (/(读取|查看|汇总|列出|介绍|梳理|盘点|查询|展示).{0,6}企业系统/.test(t)) return true
   if (/(所有|全部|各|每个|11\s*个)(企业)?系统/.test(t)) return true
   if (/(企业)?系统(数据|概况|情况|全景|清单|问答)/.test(t)) return true
   if (/跨系统.{0,4}(数据|情况|概况|问答)/.test(t)) return true
@@ -248,22 +251,31 @@ function helpReply() {
       '- **研发**：检索 M-101 主轴承装配图纸并做变更影响分析',
       '- **查询**：我的待办 / 最近报警 / 我的任务 / 最近交付物',
       '',
-      '写操作不会自动执行：我只生成结构化草案并提交审批，你在「审批中心」核对并确认后，系统才会写入业务系统并返回回执。'
+      '写操作不会自动执行：我只生成结构化草案并提交审批，你在「审批中心」核对并确认后，系统才会写入业务系统并返回回执。',
+      '',
+      '**超级智能体中枢（万物皆插件）**：也可以直接说“帮我创建一个设备点检技能并上架”“用该技能生成一个设备工程师智能体”“做一个设备点检应用，查 CMMS 工单和点检记录并挂载到工作台”，我会生成草稿，确认后自动沉淀为技能/智能体/应用插件。'
     ].join('\n')
   }
 }
 
-function approvalsReply(db) {
-  const pending = listApprovals(db, { status: 'pending' })
+function approvalsReply(db, userId) {
+  const actor = userId ? one(db, 'SELECT * FROM users WHERE id = ?', userId) : null
+  const allPending = listApprovals(db, { status: 'pending' })
+  const pending = allPending.filter((a) => canApproveApproval(actor, a))
   if (!pending.length) {
-    return { content: '当前没有待审批的写操作。所有写操作都会走“建议—仿真—审批—执行—回执”流程，审批通过前不会写入业务系统。' }
+    const otherCount = allPending.length
+    return {
+      content: otherCount
+        ? `当前没有由你审批的待办事项（系统中另有 ${otherCount} 项待审批，由其他具备权限的人员复核；职责分离规则不允许审批本人提交的申请）。可在「审批中心」查看全部待审批进度。`
+        : '当前没有待审批的写操作。所有写操作都会走“建议—仿真—审批—执行—回执”流程，审批通过前不会写入业务系统。'
+    }
   }
   const lines = pending.map((a, i) => {
     const req = a.requestedBy ? one(db, 'SELECT name FROM users WHERE id = ?', a.requestedBy)?.name : null
     return `${i + 1}. **${a.code}** ${a.title}（动作 \`${a.actionType}\`，风险 ${a.riskLevel}，发起人 ${req || '-'}，审批角色 ${a.approverRole}）`
   })
   return {
-    content: `当前待审批 ${pending.length} 项：\n\n${lines.join('\n')}\n\n请到「审批中心」查看影响预览后确认执行；通过后会写入业务系统并返回回执。`
+    content: `你有权限审批的待办 ${pending.length} 项：\n\n${lines.join('\n')}\n\n请到「审批中心」查看影响预览后确认执行；通过后会写入业务系统并返回回执。`
   }
 }
 
@@ -444,6 +456,39 @@ function knowledgeFallback(db, content) {
   return { ...helpReply(), citations: [], meta: { intentType: 'help' } }
 }
 
+function buildSystemQaReply(qa) {
+  const codeMap = Object.fromEntries((qa.systemsAll || []).map((s) => [s.id, s.code]))
+  const codeOf = (sid) => codeMap[sid] || sid
+  return {
+    content: `已通过 **${qa.providerName} · ${qa.modelReturned || qa.model}** 读取 **${qa.systemsRead.length}/${qa.totalSystems}** 套企业系统（工具调用 ${qa.trace.length} 次，${qa.rounds} 轮）。\n\n${qa.answer}`,
+    scenarioKey: null, taskId: null, approvalId: null,
+    steps: qa.trace.map((t) => ({
+      name: t.toolLabel || t.tool, tool: t.tool, output: `${t.summary}${t.systems?.length ? `（系统：${t.systems.map(codeOf).join(', ')}）` : ''}`, durationMs: t.durationMs
+    })),
+    citations: [], artifactIds: [],
+    meta: {
+      intentType: 'system_qa', scenarioName: '跨系统问答', provider: qa.provider, model: qa.modelReturned || qa.model, modelCode: qa.model,
+      systemsRead: qa.systemsRead, totalSystems: qa.totalSystems, tokens: qa.usage?.total_tokens || 0, rounds: qa.rounds, trace: qa.trace,
+      usage: qa.usage, durationMs: qa.durationMs, qaRunId: qa.id, qaCode: qa.code
+    }
+  }
+}
+
+async function hubCrossSystemReply(db, { text, modelCode, actor }) {
+  try {
+    const qa = await askSystems(db, { question: text, modelCode, actor })
+    return buildSystemQaReply(qa)
+  } catch (e) {
+    const cat = listPluginCatalog(db, actor)
+    const c = cat.counts
+    return {
+      content: `当前外部大模型暂不可用（${e?.message || e}），已为你返回底座插件概况：\n\n- 已接入 **${c.systems}** 套企业系统、**${c.tools}** 个中枢工具、**${c.skills}** 个技能、**${c.agents}** 个智能体、**${c.apps}** 个应用（其中 AI 生成应用 ${c.customApps} 个）。\n\n你可以用自然语言直接创建技能/智能体/应用，或描述具体场景任务（如“诊断 M-101 振动升高并生成工单草案”），中枢会调用确定性引擎执行并给出证据与审批草案。`,
+      scenarioKey: null, taskId: null, approvalId: null, steps: [], citations: [], artifactIds: [],
+      meta: { intentType: 'hub_fallback', scenarioName: '中枢本地兜底', error: true }
+    }
+  }
+}
+
 export async function handleChatMessage(db, { sessionId, userId, content, forcedScenario = 'auto', modelCode = 'auto' }) {
   const sessionRow = one(db, 'SELECT * FROM chat_sessions WHERE id = ?', sessionId)
   if (!sessionRow) {
@@ -502,7 +547,19 @@ export async function handleChatMessage(db, { sessionId, userId, content, forced
 
   let reply = null
   const queryIntent = detectQueryIntent(text)
-  if (agentRow && forcedScenario === 'auto') {
+  if (!agentRow && forcedScenario !== 'system_qa') {
+    try {
+      reply = await routeHubIntent(db, { text, userId, sessionId, actor })
+    } catch (e) {
+      reply = {
+        content: `中枢处理失败：${e?.message || e}。请稍后重试，或改用具体业务描述。`,
+        scenarioKey: null, taskId: null, approvalId: null, steps: [], citations: [], artifactIds: [],
+        meta: { intentType: 'hub', hubAction: 'error', error: true }
+      }
+    }
+  }
+  if (!reply) {
+  if (agentRow) {
     // ===== 智能体对话（按智能体人设 + 关联技能 + 只读系统工具 / 知识库） =====
     try {
       const qa = await askAgent(db, { agent: agentRow, question: text, history: priorHistory, actor, modelCode })
@@ -594,13 +651,13 @@ export async function handleChatMessage(db, { sessionId, userId, content, forced
       }
     }
   } else if (queryIntent) {
-    if (queryIntent === 'approvals') reply = { ...approvalsReply(db), citations: [], meta: { intentType: 'query', kind: 'approvals' } }
+    if (queryIntent === 'approvals') reply = { ...approvalsReply(db, userId), citations: [], meta: { intentType: 'query', kind: 'approvals' } }
     else if (queryIntent === 'tasks') reply = { ...tasksReply(db, userId), citations: [], meta: { intentType: 'query', kind: 'tasks' } }
     else if (queryIntent === 'alarms') reply = { ...alarmsReply(db), citations: [], meta: { intentType: 'query', kind: 'alarms' } }
     else if (queryIntent === 'artifacts') reply = { ...artifactsReply(db), citations: [], meta: { intentType: 'query', kind: 'artifacts' } }
     else reply = { ...helpReply(), citations: [], meta: { intentType: 'help' } }
   } else {
-    const detected = detectScenario(text, forcedScenario)
+    const detected = detectScenario(text, forcedScenario === 'hub' ? 'auto' : forcedScenario)
     let scenarioKey = detected?.scenarioKey || null
     let prevObject = {}
     if (scenarioKey) {
@@ -675,8 +732,13 @@ export async function handleChatMessage(db, { sessionId, userId, content, forced
         }
       }
     } else {
-      reply = knowledgeFallback(db, text)
+      if (forcedScenario === 'hub') {
+        reply = await hubCrossSystemReply(db, { text, modelCode, actor })
+      } else {
+        reply = knowledgeFallback(db, text)
+      }
     }
+  }
   }
 
   const assistantId = uid('cmsg')

@@ -68,12 +68,12 @@ export function detectSpcAnomalies(values) {
       inc = 0
       dec = 0
     }
-    if (inc === 6 || dec === 6) {
+    if (inc >= 5 || dec >= 5) {
       anomalies.push({
         rule: 'R4',
         index: i,
         value: values[i],
-        ruleText: `连续 6 点${inc === 6 ? '上升' : '下降'}（末端第 ${i + 1} 点）`,
+        ruleText: `连续 6 点${inc >= 5 ? '上升' : '下降'}（末端第 ${i + 1} 点）`,
         severity: 'low'
       })
       inc = 0

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, Tag } from 'antd'
-import { ArrowRightOutlined, ReloadOutlined } from '@ant-design/icons'
+import { ArrowRightOutlined, ReloadOutlined, RobotOutlined } from '@ant-design/icons'
 import { api } from '../api/client'
 import { PageHeader, Loading, ErrorBox, PriorityTag, EmptyHint } from '../components/common'
 import AppIcon from '../components/AppIcon'
@@ -26,8 +26,8 @@ export default function AppsPage() {
     load()
   }, [])
 
-  const filters = ['全部', 'P0', 'P1', 'P2']
-  const shown = filter === '全部' ? apps : apps.filter((a) => a.priority === filter)
+  const filters = ['全部', 'P0', 'P1', 'P2', 'AI']
+  const shown = filter === '全部' ? apps : filter === 'AI' ? apps.filter((a) => a.custom) : apps.filter((a) => a.priority === filter)
 
   return (
     <div className="page-wrap">
@@ -36,6 +36,8 @@ export default function AppsPage() {
         description="角色化应用承载“固定页面 + 领域工作流 + 知识/技能 + 系统回写 + 权限与审计”。应用不是一句提示词；判断标准是“是否让用户在一个地方完成任务”。"
         extra={
           <>
+            <Button icon={<RobotOutlined />} onClick={() => navigate('/hub')}>超级智能体中枢</Button>
+            <Button type="primary" icon={<RobotOutlined />} onClick={() => navigate(`/hub?prompt=${encodeURIComponent('帮我做一个设备点检应用，能查 CMMS 工单、点检记录、设备台账和备件库存，并挂载到工作台')}`)}>对话生成应用</Button>
             <Button icon={<ReloadOutlined />} onClick={load}>
               刷新
             </Button>
@@ -46,11 +48,11 @@ export default function AppsPage() {
       <div className="wb-flex" style={{ marginBottom: 16, flexWrap: 'wrap' }}>
         {filters.map((f) => (
           <Button key={f} type={filter === f ? 'primary' : 'default'} size="small" onClick={() => setFilter(f)}>
-            {f === '全部' ? `全部（${apps.length}）` : `${f}（${apps.filter((a) => a.priority === f).length}）`}
+            {f === '全部' ? `全部（${apps.length}）` : f === 'AI' ? `AI 生成（${apps.filter((a) => a.custom).length}）` : `${f}（${apps.filter((a) => a.priority === f).length}）`}
           </Button>
         ))}
         <span className="wb-subtle" style={{ marginLeft: 8 }}>
-          P0 立即启动 · P1 重点培育 · P2 观察储备
+          P0 立即启动 · P1 重点培育 · P2 观察储备 · AI 生成应用由超级智能体中枢自然语言生成并可挂载
         </span>
       </div>
 
@@ -78,7 +80,7 @@ export default function AppsPage() {
                       flexShrink: 0
                     }}
                   >
-                    <AppIcon name={a.key} />
+                    <AppIcon name={a.icon || a.key} />
                   </div>
                   <div>
                     <div style={{ fontWeight: 650, fontSize: 15.5 }}>{a.name}</div>
@@ -93,16 +95,15 @@ export default function AppsPage() {
               </div>
               <div className="wb-muted" style={{ fontSize: 13, minHeight: 40 }}>{a.description}</div>
               <div className="wb-flex" style={{ flexWrap: 'wrap' }}>
-                <Tag>价值 {a.valueScore}</Tag>
-                <Tag>可行性 {a.feasibilityScore}</Tag>
-                <Tag>可复制 {a.replicabilityScore}</Tag>
                 <Tag color="blue">任务 {a.taskCount}</Tag>
+                {a.custom ? <Tag color="cyan">AI 生成应用</Tag> : <Tag>四维评分与场景包见场景工厂</Tag>}
+                {a.custom ? <Tag color={a.mounted ? 'green' : 'default'}>{a.mounted ? '已挂载' : '草稿/已下线'}</Tag> : null}
               </div>
               <div className="wb-subtle" style={{ fontSize: 12 }}>
                 输出：{(a.outputs || []).join(' / ') || '-'}
               </div>
               <div className="wb-flex-between" style={{ marginTop: 'auto' }}>
-                <span className="wb-subtle">护栏：{(a.guardrails || [])[0] || '-'}</span>
+                <span className="wb-subtle">{(a.custom ? `沙箱只读聚合 · ${a.dataSourceCount || 0} 视图 · ` : '护栏：') + ((a.guardrails || [])[0] || '-')}</span>
                 <Button size="small" type="primary" icon={<ArrowRightOutlined />}>
                   进入应用
                 </Button>

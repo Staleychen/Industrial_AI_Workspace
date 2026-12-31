@@ -1,38 +1,61 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Alert, Button, Segmented, Select, Table, Tag } from 'antd'
 import { message } from '../../utils/feedback'
 import { PlayCircleOutlined, WarningOutlined } from '@ant-design/icons'
 import { api } from '../../api/client'
-import { useWorkspace } from '../../api/hooks'
 import { Loading, StatCard, StatusTag, formatDateTime, timeAgo } from '../../components/common'
 import EChart from '../../components/Charts'
 import ArtifactList from '../../components/ArtifactList'
 import TaskCard from '../../components/TaskCard'
 
-export default function EquipmentApp() {
+export default function EquipmentApp({ ws, loading = false, reload = () => undefined }: any = {}) {
   const navigate = useNavigate()
-  const { ws, loading, reload } = useWorkspace('equipment')
-  const [equipmentCode, setEquipmentCode] = useState('M-101')
+  const [searchParams] = useSearchParams()
+  const [equipmentCode, setEquipmentCode] = useState(() => searchParams.get('equipment') || 'M-101')
   const [seriesData, setSeriesData] = useState<any>(null)
   const [seriesLoading, setSeriesLoading] = useState(false)
   const [sensorId, setSensorId] = useState('')
   const [running, setRunning] = useState(false)
 
   useEffect(() => {
+    let alive = true
+    setSeriesData(null)
+    setSensorId('')
     setSeriesLoading(true)
     api
       .get(`/equipment/${equipmentCode}/series`)
       .then((res) => {
+        if (!alive) return
         setSeriesData(res)
         setSensorId(res.sensors?.[0]?.id || '')
       })
-      .catch((e) => message.error(e.message || '加载时序失败'))
-      .finally(() => setSeriesLoading(false))
+      .catch((e) => {
+        if (alive) {
+          setSeriesData(null)
+          message.error(e.message || '加载时序失败')
+        }
+      })
+      .finally(() => {
+        if (alive) setSeriesLoading(false)
+      })
+    return () => {
+      alive = false
+    }
   }, [equipmentCode])
 
   const equipmentList = ws?.equipment || []
   const currentEquipment = equipmentList.find((e: any) => e.code === equipmentCode)
+  useEffect(() => {
+    const fromQuery = searchParams.get('equipment')
+    if (fromQuery) setEquipmentCode(fromQuery)
+  }, [searchParams])
+  useEffect(() => {
+    if (!equipmentList.length) return
+    if (!equipmentList.some((e: any) => e.code === equipmentCode)) {
+      setEquipmentCode(equipmentList.find((e: any) => e.code === 'M-101')?.code || equipmentList[0].code)
+    }
+  }, [equipmentList, equipmentCode])
   const sensors = seriesData?.sensors || []
   const activeSensor = sensors.find((s: any) => s.id === sensorId) || sensors[0]
 

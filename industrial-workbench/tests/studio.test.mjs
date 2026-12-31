@@ -286,8 +286,9 @@ test('智能体对话：按人设与关联技能调用只读工具/知识库，�
   assert.ok(res.systemsRead.includes('conn_cmms'))
   assert.match(res.answer, /M-101/)
 
-  // 下线后不可对话
-  updateAgentRecord(db, 'ag_equipment', { status: '已下线' }, actor)
+  // 下线后不可对话（内置智能体由 IT/OT 管理员下线）
+  const itot = one(db, "SELECT * FROM users WHERE id = 'u_itot'") || actor
+  updateAgentRecord(db, 'ag_equipment', { status: '已下线' }, itot)
   await assert.rejects(
     () => askAgent(db, { agentId: 'ag_equipment', question: '你好', actor, llmConfig: { baseUrl: 'https://api.deepseek.com', apiKey: 'sk-test', model: 'deepseek-chat' }, fetchImpl }),
     (e) => e.status === 409 && /已下线/.test(e.message)

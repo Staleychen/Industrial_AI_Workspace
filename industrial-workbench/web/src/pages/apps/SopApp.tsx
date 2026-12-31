@@ -4,16 +4,14 @@ import { Alert, Button, Input, Select, Tabs, Tag } from 'antd'
 import { message } from '../../utils/feedback'
 import { SearchOutlined } from '@ant-design/icons'
 import { api } from '../../api/client'
-import { useWorkspace } from '../../api/hooks'
 import { Loading } from '../../components/common'
 import MarkdownView from '../../components/MarkdownView'
 import CitationList from '../../components/CitationList'
 import ArtifactViewer from '../../components/ArtifactViewer'
 import ArtifactList from '../../components/ArtifactList'
 
-export default function SopApp() {
+export default function SopApp({ ws, loading = false, reload = () => undefined }: any = {}) {
   const navigate = useNavigate()
-  const { ws, loading, reload } = useWorkspace('sop')
   const processes = ws?.processes || []
   const operations = ws?.operations || []
   const [processName, setProcessName] = useState('烧结')
@@ -30,11 +28,13 @@ export default function SopApp() {
       .map((s) => s.trim())
       .filter(Boolean)
       .map((s) => {
-        const [name, value] = s.split(/[=:：]/)
-        const num = Number(value)
-        return { name: (name || '').trim(), value: Number.isNaN(num) ? (value || '').trim() : num }
+        const [name, ...rest] = s.split(/[=:：]/)
+        const rawVal = rest.join('=').trim()
+        if (!rawVal) return null
+        const num = Number(rawVal)
+        return { name: (name || '').trim(), value: Number.isFinite(num) && rawVal !== '' ? num : rawVal }
       })
-      .filter((p) => p.name)
+      .filter((p): p is { name: string; value: string | number } => Boolean(p && p.name))
 
   const ask = async () => {
     if (!question.trim()) {

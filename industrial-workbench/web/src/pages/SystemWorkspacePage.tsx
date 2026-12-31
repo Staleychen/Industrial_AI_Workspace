@@ -10,12 +10,14 @@ import {
   EditOutlined,
   HeartOutlined,
   ReloadOutlined,
-  SearchOutlined
+  SearchOutlined,
+  AppstoreOutlined
 } from '@ant-design/icons'
 import { api } from '../api/client'
 import { useLoader } from '../api/hooks'
 import { PageHeader, Loading, ErrorBox, StatusTag, formatDateTime, timeAgo } from '../components/common'
 import EChart from '../components/Charts'
+import SystemBizWorkspace from './SystemBizWorkspace'
 
 const ACCESS: Record<string, { label: string; color: string }> = {
   read: { label: '只读', color: 'blue' },
@@ -62,6 +64,7 @@ export default function SystemWorkspacePage() {
   const [draftForm, setDraftForm] = useState<any>({})
   const [draftSubmitting, setDraftSubmitting] = useState(false)
   const [draftResult, setDraftResult] = useState<any>(null)
+  const [viewMode, setViewMode] = useState<'biz' | 'resources'>('biz')
 
   useEffect(() => {
     setActiveRes('')
@@ -71,6 +74,7 @@ export default function SystemWorkspacePage() {
     setDraftResult(null)
     setTsTag('')
     setSeries(null)
+    setViewMode('biz')
   }, [id])
 
   useEffect(() => {
@@ -85,6 +89,7 @@ export default function SystemWorkspacePage() {
   useEffect(() => {
     if (!activeRes || !overview) return
     let alive = true
+    setData(null)
     setResLoading(true)
     setResError('')
     api
@@ -93,7 +98,10 @@ export default function SystemWorkspacePage() {
         if (alive) setData(res)
       })
       .catch((e: any) => {
-        if (alive) setResError(e.message || '加载失败')
+        if (alive) {
+          setData(null)
+          setResError(e.message || '加载失败')
+        }
       })
       .finally(() => {
         if (alive) setResLoading(false)
@@ -107,12 +115,15 @@ export default function SystemWorkspacePage() {
     if (!tsTag || !overview?.timeseries) return
     let alive = true
     setSeriesLoading(true)
+    setSeries(null)
     api
       .get(`/systems/${id}/series`, { measurement: tsTag })
       .then((res) => {
         if (alive) setSeries(res)
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (alive) setSeries(null)
+      })
       .finally(() => {
         if (alive) setSeriesLoading(false)
       })
@@ -242,14 +253,41 @@ export default function SystemWorkspacePage() {
               symbol: 'none',
               label: { formatter: '{b} {c}' },
               data: [
-                ...(series.warnHigh ? [{ yAxis: series.warnHigh, name: '预警', lineStyle: { color: '#F3AD48', type: 'dashed' } }] : []),
-                ...(series.alarmHigh ? [{ yAxis: series.alarmHigh, name: '报警', lineStyle: { color: '#E45757', type: 'dashed' } }] : [])
+                ...(series.warnHigh != null ? [{ yAxis: series.warnHigh, name: '预警', lineStyle: { color: '#F3AD48', type: 'dashed' } }] : []),
+                ...(series.alarmHigh != null ? [{ yAxis: series.alarmHigh, name: '报警', lineStyle: { color: '#E45757', type: 'dashed' } }] : [])
               ]
             }
           }
         ]
       }
     : null
+
+  if (viewMode === 'biz') {
+    return (
+      <div className="page-wrap">
+        <PageHeader
+          title={
+            <span className="wb-flex" style={{ gap: 10, flexWrap: 'wrap' }}>
+              <span className="sys-logo" style={{ background: sys.color, width: 38, height: 38, fontSize: sys.code.length > 4 ? 10 : 12 }}>{sys.code}</span>
+              <span>{sys.name}</span>
+              <Tag color={acc.color} style={{ marginInlineEnd: 0 }}>真实连接器：{acc.label}</Tag>
+              <StatusTag status={sys.status} />
+              <Tag color="purple" style={{ marginInlineEnd: 0 }}>模拟业务沙箱</Tag>
+            </span>
+          }
+          description={`${sys.subtitle || ''} · ${sys.description}`}
+          extra={
+            <div className="wb-flex" style={{ flexWrap: 'wrap' }}>
+              <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/connections')}>返回连接与模型</Button>
+              <Button icon={<ApartmentOutlined />} onClick={() => navigate('/systems')}>企业系统集群</Button>
+              <Button icon={<DatabaseOutlined />} onClick={() => setViewMode('resources')}>数据资源浏览</Button>
+            </div>
+          }
+        />
+        <SystemBizWorkspace systemId={sys.id} />
+      </div>
+    )
+  }
 
   return (
     <div className="page-wrap">
@@ -266,6 +304,7 @@ export default function SystemWorkspacePage() {
         extra={
           <div className="wb-flex" style={{ flexWrap: 'wrap' }}>
             <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/connections')}>返回连接与模型</Button>
+            <Button type="primary" icon={<AppstoreOutlined />} onClick={() => setViewMode('biz')}>进入业务工作台</Button>
             <Button icon={<ApartmentOutlined />} onClick={() => navigate('/systems')}>企业系统集群</Button>
             <Button icon={<ReloadOutlined />} onClick={reloadAll}>刷新</Button>
           </div>
@@ -401,7 +440,7 @@ export default function SystemWorkspacePage() {
         <Table
           size="small"
           rowKey={(r: any) => r.__id || r.__key || JSON.stringify(r)}
-          loading={resLoading && !data}
+          loading={resLoading}
           dataSource={rows}
           columns={[...columns, { title: '', key: '__op', width: 58, fixed: 'right' as const, render: (_: any, r: any) => <Button size="small" type="link" style={{ padding: 0 }} onClick={() => setDetail(r)}>详情</Button> }]}
           pagination={{ pageSize: 10, showSizeChanger: false, showTotal: (t) => `共 ${t} 条` }}

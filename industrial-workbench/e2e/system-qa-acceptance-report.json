@@ -1,6 +1,6 @@
 {
-  "time": "2026-12-30T02:49:18.845Z",
-  "base": "http://127.0.0.1:8787",
+  "time": "2026-12-31T02:14:52.842Z",
+  "base": "http://127.0.0.1:41975",
   "model": "deepseek-chat",
   "provider": "deepseek",
   "passed": 6,
@@ -12,27 +12,27 @@
     {
       "name": "配置状态与问答入口：跨系统问答位于 AI 对话界面，DeepSeek 已连接、示例问题与系统统计",
       "ok": true,
-      "ms": 2782
+      "ms": 3169
     },
     {
       "name": "真实 DeepSeek：一次问答读取全部 11 套企业系统（工具调用 + 覆盖 11/11）",
       "ok": true,
-      "ms": 8421
+      "ms": 5690
     },
     {
       "name": "真实 DeepSeek：M-101 振动跨系统问答（按需调用多个系统工具）",
       "ok": true,
-      "ms": 38252
+      "ms": 14656
     },
     {
       "name": "AI 对话入口：DeepSeek 跨系统问答返回步骤与已读取系统（11/11）",
       "ok": true,
-      "ms": 22087
+      "ms": 13486
     },
     {
       "name": "综合调度模型增强：DeepSeek 生成「模型解读」并计入 provider",
       "ok": true,
-      "ms": 1916
+      "ms": 975
     },
     {
       "name": "问答记录、模型用量与审计链路核对",
@@ -42,7 +42,7 @@
   ],
   "qaRuns": [
     {
-      "code": "QA-20261230-001",
+      "code": "QA-20261231-001",
       "provider": "deepseek",
       "model": "deepseek-chat",
       "modelReturned": "deepseek-flash",
@@ -67,9 +67,9 @@
       ],
       "totalSystems": 11,
       "usage": {
-        "prompt_tokens": 11924,
-        "completion_tokens": 1856,
-        "total_tokens": 13780,
+        "prompt_tokens": 11943,
+        "completion_tokens": 1673,
+        "total_tokens": 13616,
         "returnedModel": "deepseek-flash",
         "routedModel": "industrial-private-32b",
         "systemsListed": [
@@ -86,21 +86,21 @@
           "conn_wms"
         ]
       },
-      "durationMs": 7032
+      "durationMs": 4578
     },
     {
-      "code": "QA-20261230-002",
+      "code": "QA-20261231-002",
       "provider": "deepseek",
       "model": "deepseek-chat",
       "modelReturned": "deepseek-flash",
       "rounds": 9,
-      "toolCalls": 20,
+      "toolCalls": 16,
       "tools": [
         "list_systems",
         "list_dispatch_scenarios",
         "run_dispatch_scenario",
-        "system_overview",
         "get_series",
+        "system_overview",
         "query_resource",
         "query_resource",
         "query_resource",
@@ -111,11 +111,7 @@
         "query_resource",
         "query_resource",
         "query_resource",
-        "search_knowledge",
-        "query_resource",
-        "query_resource",
-        "query_resource",
-        "query_resource"
+        "search_knowledge"
       ],
       "systemsRead": [
         "conn_mes",
@@ -129,9 +125,9 @@
       ],
       "totalSystems": 11,
       "usage": {
-        "prompt_tokens": 72108,
-        "completion_tokens": 4624,
-        "total_tokens": 76732,
+        "prompt_tokens": 66569,
+        "completion_tokens": 3936,
+        "total_tokens": 70505,
         "returnedModel": "deepseek-flash",
         "routedModel": "industrial-private-32b",
         "systemsListed": [
@@ -148,7 +144,7 @@
           "conn_wms"
         ]
       },
-      "durationMs": 37151
+      "durationMs": 13900
     }
   ]
 }

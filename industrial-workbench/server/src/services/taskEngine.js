@@ -1,5 +1,5 @@
 import {
-  one, rows, insertRow, updateRow, nowIso, uid, toJson, parseJson
+  one, rows, insertRow, updateRow, nowIso, uid, toJson, parseJson, withSavepoint
 } from '../db.js'
 import { hydrateTask, hydrateMessage, hydrateArtifact } from './serialize.js'
 import { appendAudit } from './audit.js'
@@ -41,7 +41,9 @@ function activeTerms(db, assetIds = null) {
   let sql = `SELECT t.*, a.title AS asset_title, a.type AS asset_type, a.version AS asset_version,
     a.effective_date AS asset_effective, a.status AS asset_status
     FROM knowledge_terms t JOIN knowledge_assets a ON a.id = t.asset_id
-    WHERE a.status NOT LIKE '%过期%'`
+    WHERE a.status NOT LIKE '%过期%'
+      AND (a.effective_date IS NULL OR a.effective_date = '' OR date(a.effective_date) <= date('now','localtime'))
+      AND (a.expiry_date IS NULL OR a.expiry_date = '' OR date(a.expiry_date) >= date('now','localtime'))`
   const params = []
   if (assetIds && assetIds.length) {
     sql += ` AND t.asset_id IN (${assetIds.map(() => '?').join(',')})`
@@ -63,16 +65,19 @@ function activeTerms(db, assetIds = null) {
   }))
 }
 
-export function searchClauses(db, query, { limit = 4, assetIds = null } = {}) {
+export function searchClauses(db, query, { limit = 4, assetIds = null, appliesTo = null } = {}) {
   const terms = activeTerms(db, assetIds)
-  const hits = searchTerms(terms, query, { limit })
-  return hits.map((h, i) => ({
-    ...h,
-    index: i + 1,
-    assetTitle: h.assetTitle,
-    version: terms.find((t) => t.id === h.id)?.version || null,
-    effectiveDate: terms.find((t) => t.id === h.id)?.effectiveDate || null
-  }))
+  const hits = searchTerms(terms, query, { limit, appliesTo })
+  return hits.map((h, i) => {
+    const term = terms.find((t) => t.id === h.id)
+    return {
+      ...h,
+      index: i + 1,
+      assetTitle: term?.assetTitle || h.assetTitle,
+      version: term?.version || null,
+      effectiveDate: term?.effectiveDate || null
+    }
+  })
 }
 
 function resolveEquipment(db, object = {}) {
@@ -105,8 +110,16 @@ function scenarioEquipment(db, task) {
   const sensors = rows(db, 'SELECT * FROM sensors WHERE equipment_id = ?', equipment.id).map((s) => ({ ...s, meta: parseJson(s.meta_json, {}) }))
   const seriesBySensor = buildSeriesForSensors(sensors)
   const alarms = rows(db, 'SELECT * FROM alarms WHERE equipment_id = ? ORDER BY occurred_at DESC', equipment.id)
-  const clauses = searchClauses(db, `${equipment.name} ${equipment.code} 振动 温度 轴承 润滑 检修`, { limit: 4, assetIds: ['KA-001', 'KA-003'] })
-  const caseTerms = searchClauses(db, 'M-101 振动 轴承 案例 处置', { limit: 3, assetIds: ['KA-003'] })
+  const expiredKnowledge = one(db, "SELECT COUNT(*) AS c FROM knowledge_assets WHERE status LIKE '%过期%' OR (expiry_date IS NOT NULL AND expiry_date != '' AND date(expiry_date) < date('now','localtime'))")?.c || 0
+  const kbAssets = rows(db, "SELECT id, scope_json, tags_json, title, summary FROM knowledge_assets WHERE status NOT LIKE '%过期%'")
+  const assetMatch = (a) => {
+    const hay = `${a.scope_json || ''} ${a.tags_json || ''} ${a.title || ''} ${a.summary || ''}`
+    return hay.includes(equipment.code) || (equipment.name && hay.includes(equipment.name))
+  }
+  const assetIds = equipment.code === 'M-101' ? ['KA-001', 'KA-003'] : kbAssets.filter(assetMatch).map((a) => a.id)
+  const knowledgeIds = assetIds.length ? assetIds : ['__none__']
+  const clauses = searchClauses(db, `${equipment.name} ${equipment.code} 振动 温度 轴承 润滑 检修`, { limit: 4, assetIds: knowledgeIds })
+  const caseTerms = searchClauses(db, `${equipment.code} ${equipment.name} 振动 轴承 案例 处置`, { limit: 3, assetIds: knowledgeIds })
   const result = diagnoseEquipment({
     equipment,
     sensors,
@@ -118,7 +131,7 @@ function scenarioEquipment(db, task) {
   })
 
   const steps = [
-    { name: '上下文装配', tool: 'context.assemble', output: `设备 ${equipment.code} ${equipment.name}；测点 ${sensors.length} 个；报警 ${alarms.length} 条；时间窗近 24h（48 点/测点）；排除 1 条已过期检修规程`, durationMs: 240 },
+    { name: '上下文装配', tool: 'context.assemble', output: `设备 ${equipment.code} ${equipment.name}；测点 ${sensors.length} 个；报警 ${alarms.length} 条；时间窗近 24h（48 点/测点）；排除 ${expiredKnowledge} 条已过期/失效知识资产`, durationMs: 240 },
     { name: '阈值与趋势分析', tool: 'timeseries.evaluate', output: `异常测点 ${result.abnormalCount} 个（报警 ${result.alarmCount} / 预警 ${result.warningCount}）；主振动测点最新 ${result.sensorEvaluations.find((s) => /振动/.test(s.sensorName))?.lastValue ?? '-'} mm/s`, durationMs: 85 },
     { name: '知识条款与案例检索', tool: 'retrieval.search', output: `命中手册条款 ${clauses.length} 条（${clauses.map((c) => c.clause).join('/')}）、历史案例 ${caseTerms.length} 条；已绑定版本与生效日期`, durationMs: 52 },
     { name: '根因假设与方案', tool: 'diagnostic.reason', output: `根因：${result.hypotheses[0].cause}（置信度 ${round(result.hypotheses[0].confidence * 100, 0)}%）；生成维修建议 ${result.recommendations.length} 条`, durationMs: 410 },
@@ -221,14 +234,28 @@ function scenarioEquipment(db, task) {
 function scenarioQuality(db, task) {
   const object = task.object || {}
   const defects = rows(db, 'SELECT * FROM quality_defects').map((d) => ({ ...d, params: parseJson(d.params_json, {}) }))
-  const defect = defects.find((d) => (object['缺陷编号'] || object['批次'] || '').includes(d.code) || (object['批次'] || '').includes(d.batch_no)) || defects[0]
+  const reqCode = String(object['缺陷编号'] || '').trim()
+  const reqBatch = String(object['批次'] || '').trim()
+  let defect = defects.find((d) => (reqCode && (reqCode === d.id || reqCode === d.code || reqCode.includes(d.code))) || (reqBatch && (reqBatch === d.batch_no || reqBatch.includes(d.batch_no))))
+  if (!defect) {
+    if (reqCode || reqBatch) {
+      const err = new Error(`未找到缺陷记录：${reqCode || reqBatch}`)
+      err.status = 404
+      throw err
+    }
+    defect = defects[0]
+  }
+  if (!defect) {
+    const err = new Error('当前没有质量缺陷数据，无法生成 8D 报告')
+    err.status = 404
+    throw err
+  }
   const complaints = rows(db, 'SELECT * FROM customer_complaints')
   const complaint = complaints.find((c) => c.batch_no === defect.batch_no) || null
   const batches = rows(db, 'SELECT * FROM batches').map((b) => ({ ...b, params: parseJson(b.params_json, {}) }))
   const similar = defects.filter((d) => d.id !== defect.id && d.defect_type === defect.defect_type)
   const clauses = searchClauses(db, `${defect.defect_type} 烧结温度 冷却速率 检验 根因`, { limit: 4, assetIds: ['KA-002', 'KA-004', 'KA-007'] })
-  const spcValues = Object.values(defect.params.actual || {}).filter((v) => typeof v === 'number')
-  const spc = { anomalies: [], note: `过程参数窗口比对：${spcValues.length} 个参数，超范围由程序计算` }
+  const spc = { anomalies: [], note: '仅有过程参数快照，缺少连续过程测量序列，SPC 判异未执行（需接入连续测量数据后启用）' }
   const result = analyzeQuality({ defect, complaint, batches, similarDefects: similar, clauses: clauses.map((c) => ({ index: c.index, assetId: c.assetId, assetTitle: c.assetTitle, clause: c.clause, section: c.section, snippet: c.content, version: c.version, effectiveDate: c.effectiveDate })), spc })
   const abnormal = result.abnormalParams
 
@@ -353,9 +380,14 @@ function scenarioShift(db, task) {
   const object = task.object || {}
   const kpiRows = rows(db, 'SELECT * FROM kpi_daily ORDER BY date ASC').map((r) => ({ ...r }))
   const shifts = rows(db, 'SELECT * FROM production_shifts').map((s) => ({ ...s, key_events_json: parseJson(s.key_events_json, []), handover_json: parseJson(s.handover_json, {}) }))
-  const alarms = rows(db, 'SELECT * FROM alarms ORDER BY occurred_at DESC LIMIT 5').map((a) => ({ ...a, equipment_id: one(db, 'SELECT code FROM equipment WHERE id = ?', a.equipment_id)?.code || a.equipment_id }))
-  const defects = rows(db, 'SELECT * FROM quality_defects ORDER BY found_at DESC LIMIT 4')
   const date = object['日期'] || kpiRows[kpiRows.length - 1]?.date
+  if (!date || !kpiRows.some((r) => r.date === date)) {
+    const err = new Error(`所选日期 ${date || '-'} 无生产 KPI 数据，无法生成班前会报告`)
+    err.status = 404
+    throw err
+  }
+  const alarms = rows(db, 'SELECT * FROM alarms WHERE substr(occurred_at, 1, 10) = ? ORDER BY occurred_at DESC LIMIT 5', date).map((a) => ({ ...a, equipment_id: one(db, 'SELECT code FROM equipment WHERE id = ?', a.equipment_id)?.code || a.equipment_id }))
+  const defects = rows(db, 'SELECT * FROM quality_defects WHERE substr(found_at, 1, 10) = ? ORDER BY found_at DESC LIMIT 4', date)
   const result = buildShiftReport({ shifts, kpiRows, alarms, defects, date })
   const clauses = searchClauses(db, 'OEE 一次通过率 不良率 停机 指标口径', { limit: 2, assetIds: ['KA-009'] })
   const citations = clauses.map((c) => ({ index: c.index, assetId: c.assetId, assetTitle: c.assetTitle, clause: c.clause, section: c.section, version: c.version, effectiveDate: c.effectiveDate, snippet: c.content }))
@@ -405,7 +437,7 @@ function scenarioShift(db, task) {
 
 function scenarioSafety(db, task) {
   const object = task.object || {}
-  const isQuiz = /考核|题库|组卷|演练/.test(task.title + JSON.stringify(object))
+  const isQuiz = object['类型'] === '考核' || /安全考核/.test(String(task.title || ''))
   const clauses = searchClauses(db, `${object['问题'] || task.title} ${object['主题'] || ''} ${object['区域'] || ''}`, { limit: 4, assetIds: ['KA-005', 'KA-006'] })
   const citations = clauses.map((c) => ({ index: c.index, assetId: c.assetId, assetTitle: c.assetTitle, clause: c.clause, section: c.section, version: c.version, effectiveDate: c.effectiveDate, snippet: c.content, content: c.content }))
 
@@ -427,7 +459,8 @@ function scenarioSafety(db, task) {
     }
   }
 
-  const result = answerSafetyQuestion(object['问题'] || task.title, citations)
+  const questionText = object['问题'] || object['主题'] || task.title
+  const result = answerSafetyQuestion(questionText, citations)
   const hazards = rows(db, 'SELECT * FROM safety_hazards').map((h) => ({ ...h }))
   const hazardSummary = analyzeHazards(hazards)
 
@@ -444,7 +477,7 @@ function scenarioSafety(db, task) {
       title: '安全规程问答记录',
       format: 'markdown',
       status: '已生成',
-      content: { question: task.title, answer: result.answer, citations, hazards: hazardSummary.actions.slice(0, 3), manualReview: result.manualReview }
+      content: { question: questionText, answer: result.answer, citations, hazards: hazardSummary.actions.slice(0, 3), manualReview: result.manualReview }
     }
   ]
 
@@ -532,12 +565,25 @@ export async function runTask(db, taskId, { actor = null, userInput = null } = {
     err.status = 404
     throw err
   }
-  if (['running'].includes(taskRow.status)) {
+  if (taskRow.status === 'running') {
     const err = new Error('任务正在执行中，请稍候')
     err.status = 409
     throw err
   }
-  const task = hydrateTask(taskRow)
+  const runnable = ['pending', 'draft', 'failed']
+  if (!runnable.includes(taskRow.status)) {
+    const label = { awaiting_approval: '待审批', completed: '已完成', cancelled: '已取消' }[taskRow.status] || taskRow.status
+    const err = new Error(`任务当前状态为「${label}」，不能重复执行；驳回修订后的任务可重新执行`)
+    err.status = 409
+    throw err
+  }
+  const claim = db.prepare("UPDATE tasks SET status = 'running', stage = '执行中', updated_at = ? WHERE id = ? AND status IN ('pending','draft','failed')").run(nowIso(), taskRow.id)
+  if (claim.changes === 0) {
+    const err = new Error('任务正在执行中或状态已变化，请刷新后重试')
+    err.status = 409
+    throw err
+  }
+  const task = hydrateTask(one(db, 'SELECT * FROM tasks WHERE id = ?', taskRow.id))
   const actorInfo = actor || one(db, 'SELECT * FROM users WHERE id = ?', task.userId) || { id: 'system', name: '系统', role: 'system' }
   const startedAt = nowIso()
   const events = []
@@ -584,7 +630,7 @@ export async function runTask(db, taskId, { actor = null, userInput = null } = {
   // 可选：外部 OpenAI 兼容模型增强（未配置则本地模板）
   let llmNote = null
   if (result.llmPrompt) {
-    const enhanced = await tryLlmEnhance({ system: '你是数智江海·工业工作台的解释层，只能基于给定事实表述，不得编造数字。', prompt: result.llmPrompt })
+    const enhanced = await tryLlmEnhance({ system: '你是数智江海·工业工作台的解释层，只能基于给定事实表述，不得编造数字。', prompt: result.llmPrompt, scenarioKey: task.scenarioKey, db })
     if (enhanced) llmNote = enhanced.trim()
   }
 
@@ -598,117 +644,130 @@ export async function runTask(db, taskId, { actor = null, userInput = null } = {
   ]
   addEvent('validation', '结果校验', `通过 ${assertions.filter((a) => a.passed).length}/${assertions.length} 项确定性校验`, { assertions })
 
-  // 交付物
+  // 交付物与执行结果落库（保存点事务：任一步失败回滚，避免半写入脏数据）
   const artifactIds = []
-  const now = nowIso()
-  const artifactSeq = (one(db, 'SELECT COUNT(*) AS c FROM artifacts')?.c || 0) + 1
-  result.artifacts.forEach((art, idx) => {
-    const aid = uid('art')
-    artifactIds.push(aid)
-    insertRow(db, 'artifacts', {
-      id: aid,
-      code: `ART-${now.slice(0, 10).replace(/-/g, '')}-${String(artifactSeq + idx).padStart(3, '0')}`,
-      task_id: task.id,
-      type: art.type,
-      title: art.title,
-      format: art.format || 'markdown',
-      content_json: toJson(art.content),
-      status: art.status || '已生成',
-      version: 1,
-      signed_by: null,
-      signed_at: null,
-      archived: 0,
-      created_at: now,
-      updated_at: now
-    })
-  })
-  addEvent('delivery', '交付与审批', `生成交付物 ${result.artifacts.length} 项：${result.artifacts.map((a) => a.title).join('；')}${result.approval ? `；写操作已提交审批（${result.approval.actionType}）` : ''}`, { artifactIds })
-
-  // 审批（写动作）
   let approval = null
-  if (result.approval) {
-    const created = createApproval(db, {
-      taskId: task.id,
-      title: result.approval.title,
-      actionType: result.approval.actionType,
-      riskLevel: result.approval.riskLevel,
-      preview: result.approval.preview,
-      impact: result.approval.impact,
-      requestedBy: actorInfo.id,
-      approverRole: result.approval.approverRole,
-      idempotencyKey: result.approval.idempotencyKey,
-      actor: actorInfo
-    })
-    approval = created.approval
-    addEvent('approval.create', '提交人工审批', `审批单 ${approval.code} 已创建（${approval.actionType}），等待 ${approval.approverRole} 角色审批；幂等键 ${approval.idempotencyKey}`)
-  }
-
-  // 模型用量与成本
-  const tokensIn = estimateTokens(task.title + task.goal + result.tokensHint)
-  const tokensOut = estimateTokens(result.message + result.steps.map((s) => s.output).join(''))
-  const totalTokens = recordModelUsage(db, model, tokensIn, tokensOut)
-  const cost = calcTaskCost({
-    tokensIn,
-    tokensOut,
-    inputPricePerK: model?.input_price || 0,
-    outputPricePerK: model?.output_price || 0,
-    toolCost: 0.02 + result.steps.length * 0.005,
-    humanReviewCost: result.approval ? 0.08 : 0.03,
-    amortization: 0.01
-  })
-
-  const finalStatus = result.approval ? 'awaiting_approval' : 'completed'
-  const finalStage = result.approval ? '待审批' : '已完成'
+  let tokensIn = 0
+  let tokensOut = 0
+  let totalTokens = 0
+  let cost = null
+  let finalStatus = ''
+  let finalStage = ''
   const runId = uid('run')
-  const finishedAt = nowIso()
-  const durationMs = new Date(finishedAt).getTime() - new Date(startedAt).getTime()
+  let finishedAt = ''
+  let durationMs = 0
+  try {
+    withSavepoint(db, () => {
+      const now = nowIso()
+      const artifactSeq = (one(db, 'SELECT COUNT(*) AS c FROM artifacts')?.c || 0) + 1
+      result.artifacts.forEach((art, idx) => {
+        const aid = uid('art')
+        artifactIds.push(aid)
+        insertRow(db, 'artifacts', {
+          id: aid,
+          code: `ART-${now.slice(0, 10).replace(/-/g, '')}-${String(artifactSeq + idx).padStart(3, '0')}`,
+          task_id: task.id,
+          type: art.type,
+          title: art.title,
+          format: art.format || 'markdown',
+          content_json: toJson(art.content),
+          status: art.status || '已生成',
+          version: 1,
+          signed_by: null,
+          signed_at: null,
+          archived: 0,
+          created_at: now,
+          updated_at: now
+        })
+      })
+      addEvent('delivery', '交付与审批', `生成交付物 ${result.artifacts.length} 项：${result.artifacts.map((a) => a.title).join('；')}${result.approval ? `；写操作已提交审批（${result.approval.actionType}）` : ''}`, { artifactIds })
 
-  addEvent(finalStatus === 'completed' ? 'task.complete' : 'task.awaiting_approval', finalStatus === 'completed' ? '任务完成' : '等待人工审批', result.summary, { artifactIds, approvalId: approval?.id || null })
+      if (result.approval) {
+        const created = createApproval(db, {
+          taskId: task.id,
+          title: result.approval.title,
+          actionType: result.approval.actionType,
+          riskLevel: result.approval.riskLevel,
+          preview: result.approval.preview,
+          impact: result.approval.impact,
+          requestedBy: actorInfo.id,
+          approverRole: result.approval.approverRole,
+          idempotencyKey: result.approval.idempotencyKey,
+          actor: actorInfo
+        })
+        approval = created.approval
+        addEvent('approval.create', '提交人工审批', `审批单 ${approval.code} 已创建（${approval.actionType}），等待 ${approval.approverRole} 角色审批；幂等键 ${approval.idempotencyKey}`)
+      }
 
-  insertRow(db, 'task_runs', {
-    id: runId,
-    task_id: task.id,
-    status: finalStatus === 'completed' ? 'succeeded' : 'awaiting_approval',
-    model_code: model?.code || 'local',
-    provider: llmNote ? 'openai-compatible+local' : 'local',
-    started_at: startedAt,
-    finished_at: finishedAt,
-    events_json: toJson(events),
-    metrics_json: toJson({ tokensIn, tokensOut, totalTokens, totalCost: cost.total, durationMs: Math.max(durationMs, 1), confidence: result.confidence, stepCount: result.steps.length }),
-    summary: result.summary
-  })
+      tokensIn = estimateTokens(task.title + task.goal + result.tokensHint)
+      tokensOut = estimateTokens(result.message + result.steps.map((s) => s.output).join(''))
+      totalTokens = recordModelUsage(db, model, tokensIn, tokensOut, actorInfo.site_id || task.siteId || null)
+      cost = calcTaskCost({
+        tokensIn,
+        tokensOut,
+        inputPricePerK: model?.input_price || 0,
+        outputPricePerK: model?.output_price || 0,
+        toolCost: 0.02 + result.steps.length * 0.005,
+        humanReviewCost: result.approval ? 0.08 : 0.03,
+        amortization: 0.01
+      })
 
-  const citations = result.citations || []
-  const messageContent = llmNote ? `${result.message}\n\n【模型增强解释】${llmNote}` : result.message
-  insertRow(db, 'task_messages', {
-    id: uid('msg'),
-    task_id: task.id,
-    role: 'assistant',
-    content: messageContent,
-    steps_json: toJson(result.steps.map((s) => ({ name: s.name, tool: s.tool, status: 'done', output: s.output, durationMs: s.durationMs }))),
-    citations_json: toJson(citations),
-    artifact_ids_json: toJson(artifactIds),
-    meta_json: toJson({ runId, modelCode: model?.code || 'local', provider: llmNote ? 'openai-compatible' : 'local', confidence: result.confidence, cost: cost.total, totalTokens, assertions, approvalId: approval?.id || null, approvalCode: approval?.code || null }),
-    created_at: finishedAt
-  })
+      finalStatus = result.approval ? 'awaiting_approval' : 'completed'
+      finalStage = result.approval ? '待审批' : '已完成'
+      finishedAt = nowIso()
+      durationMs = new Date(finishedAt).getTime() - new Date(startedAt).getTime()
 
-  const resultSummary = result.approval ? `${result.summary} 已生成工单草案并提交审批（${approval.code}）。` : result.summary
-  updateRow(db, 'tasks', task.id, {
-    status: finalStatus,
-    stage: finalStage,
-    result_summary: resultSummary,
-    artifact_ids_json: toJson([...new Set([...(task.artifactIds || []), ...artifactIds])]),
-    model_code: model?.code || 'local',
-    updated_at: finishedAt
-  })
+      addEvent(finalStatus === 'completed' ? 'task.complete' : 'task.awaiting_approval', finalStatus === 'completed' ? '任务完成' : '等待人工审批', result.summary, { artifactIds, approvalId: approval?.id || null })
 
-  appendAudit(db, {
-    actor: actorInfo,
-    action: finalStatus === 'completed' ? 'task.run.complete' : 'task.run.awaiting_approval',
-    targetType: 'task',
-    targetId: task.id,
-    detail: { code: task.code, scenarioKey: task.scenarioKey, modelCode: model?.code || 'local', artifacts: artifactIds, approvalCode: approval?.code || null, cost: cost.total, tokens: totalTokens, checks: assertions.length }
-  })
+      insertRow(db, 'task_runs', {
+        id: runId,
+        task_id: task.id,
+        status: finalStatus === 'completed' ? 'succeeded' : 'awaiting_approval',
+        model_code: model?.code || 'local',
+        provider: llmNote ? 'openai-compatible+local' : 'local',
+        started_at: startedAt,
+        finished_at: finishedAt,
+        events_json: toJson(events),
+        metrics_json: toJson({ tokensIn, tokensOut, totalTokens, totalCost: cost.total, durationMs: Math.max(durationMs, 1), confidence: result.confidence, stepCount: result.steps.length }),
+        summary: result.summary
+      })
+
+      const citations = result.citations || []
+      const messageContent = llmNote ? `${result.message}\n\n【模型增强解释】${llmNote}` : result.message
+      insertRow(db, 'task_messages', {
+        id: uid('msg'),
+        task_id: task.id,
+        role: 'assistant',
+        content: messageContent,
+        steps_json: toJson(result.steps.map((s) => ({ name: s.name, tool: s.tool, status: 'done', output: s.output, durationMs: s.durationMs }))),
+        citations_json: toJson(citations),
+        artifact_ids_json: toJson(artifactIds),
+        meta_json: toJson({ runId, modelCode: model?.code || 'local', provider: llmNote ? 'openai-compatible' : 'local', confidence: result.confidence, cost: cost.total, totalTokens, assertions, approvalId: approval?.id || null, approvalCode: approval?.code || null }),
+        created_at: finishedAt
+      })
+
+      const resultSummary = result.approval ? `${result.summary} 已生成工单草案并提交审批（${approval.code}）。` : result.summary
+      updateRow(db, 'tasks', task.id, {
+        status: finalStatus,
+        stage: finalStage,
+        result_summary: resultSummary,
+        artifact_ids_json: toJson([...new Set([...(task.artifactIds || []), ...artifactIds])]),
+        model_code: model?.code || 'local',
+        updated_at: finishedAt
+      })
+
+      appendAudit(db, {
+        actor: actorInfo,
+        action: finalStatus === 'completed' ? 'task.run.complete' : 'task.run.awaiting_approval',
+        targetType: 'task',
+        targetId: task.id,
+        detail: { code: task.code, scenarioKey: task.scenarioKey, modelCode: model?.code || 'local', artifacts: artifactIds, approvalCode: approval?.code || null, cost: cost.total, tokens: totalTokens, checks: assertions.length }
+      })
+    }, 'task_persist')
+  } catch (e) {
+    updateRow(db, 'tasks', task.id, { status: 'failed', stage: '执行失败', updated_at: nowIso() })
+    throw e
+  }
 
   const updatedTask = hydrateTask(one(db, 'SELECT * FROM tasks WHERE id = ?', task.id))
   const messageRow = one(db, 'SELECT * FROM task_messages WHERE task_id = ? ORDER BY created_at DESC LIMIT 1', task.id)

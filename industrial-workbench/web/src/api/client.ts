@@ -8,40 +8,29 @@ export class ApiError extends Error {
   }
 }
 
-const USER_KEY = 'wb_user_id'
-
-export function getStoredUserId(): string {
-  try {
-    return localStorage.getItem(USER_KEY) || ''
-  } catch {
-    return ''
-  }
+interface RequestOptions {
+  method?: string
+  body?: any
+  headers?: Record<string, string>
 }
 
-export function setStoredUserId(id: string) {
+function notifyUnauthorized(path: string) {
+  if (/^\/auth\/(login|session)/.test(path)) return
   try {
-    if (id) localStorage.setItem(USER_KEY, id)
-    else localStorage.removeItem(USER_KEY)
+    window.dispatchEvent(new Event('wb-auth-expired'))
   } catch {
     // ignore
   }
 }
 
-interface RequestOptions {
-  method?: string
-  body?: any
-  userId?: string
-  headers?: Record<string, string>
-}
-
 export async function request<T = any>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, userId, headers = {} } = options
-  const uid = userId || getStoredUserId()
+  const { method = 'GET', body, headers = {} } = options
   const res = await fetch(`/api${path}`, {
     method,
+    credentials: 'include',
     headers: {
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      ...(uid ? { 'X-User-Id': uid } : {}),
+      'X-Requested-With': 'zhanlu-web',
       ...headers
     },
     body: body !== undefined ? JSON.stringify(body) : undefined
@@ -54,6 +43,7 @@ export async function request<T = any>(path: string, options: RequestOptions = {
     data = text
   }
   if (!res.ok) {
+    if (res.status === 401) notifyUnauthorized(path)
     throw new ApiError(res.status, data?.error || `请求失败（${res.status}）`, data?.detail)
   }
   return data as T

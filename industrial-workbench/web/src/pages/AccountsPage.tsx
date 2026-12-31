@@ -4,7 +4,7 @@ import { Alert, Avatar, Button, Input, Modal, Popconfirm, Select, Table, Tag } f
 import { message } from '../utils/feedback'
 import { CheckCircleOutlined, EditOutlined, PlusOutlined, ReloadOutlined, StopOutlined, TeamOutlined } from '@ant-design/icons'
 import { api } from '../api/client'
-import { useAppSelector } from '../store'
+import { useAppDispatch, useAppSelector, setBootstrap } from '../store'
 import { PageHeader, StatCard, formatDateTime, Loading } from '../components/common'
 
 const FALLBACK_ROLES = [
@@ -29,6 +29,7 @@ function roleTagColor(role: string) {
 
 export default function AccountsPage() {
   const navigate = useNavigate()
+  const dispatch = useAppDispatch()
   const user = useAppSelector((s) => s.session.user)
   const bootstrap = useAppSelector((s) => s.session.bootstrap)
   const isAdmin = user?.role === 'admin'
@@ -43,7 +44,16 @@ export default function AccountsPage() {
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<any>(null)
   const [saving, setSaving] = useState(false)
-  const [form, setForm] = useState<any>({ id: '', name: '', role: 'operator', title: '', dept: '', description: '', color: '#2A80E9', status: '启用' })
+  const [form, setForm] = useState<any>({ id: '', name: '', role: 'operator', title: '', dept: '', description: '', color: '#2A80E9', status: '启用', password: '' })
+
+  const refreshBootstrap = async () => {
+    try {
+      const b = await api.get('/bootstrap')
+      dispatch(setBootstrap(b))
+    } catch {
+      // ignore
+    }
+  }
 
   const load = async () => {
     if (!isAdmin) {
@@ -89,13 +99,13 @@ export default function AccountsPage() {
 
   const openCreate = () => {
     setEditing(null)
-    setForm({ id: '', name: '', role: 'operator', title: '', dept: '', description: '', color: '#2A80E9', status: '启用' })
+    setForm({ id: '', name: '', role: 'operator', title: '', dept: '', description: '', color: '#2A80E9', status: '启用', password: '' })
     setModalOpen(true)
   }
 
   const openEdit = (u: any) => {
     setEditing(u)
-    setForm({ id: u.id, name: u.name, role: u.role, title: u.title || '', dept: u.dept || '', description: u.description || '', color: u.color || '#2A80E9', status: u.status || '启用' })
+    setForm({ id: u.id, name: u.name, role: u.role, title: u.title || '', dept: u.dept || '', description: u.description || '', color: u.color || '#2A80E9', status: u.status || '启用', password: '' })
     setModalOpen(true)
   }
 
@@ -104,21 +114,31 @@ export default function AccountsPage() {
       message.warning('请填写姓名')
       return
     }
+    if (!editing && !String(form.password || '')) {
+      message.warning('请为新账号设置初始密码')
+      return
+    }
+    if (form.password && !editing && form.id === '') {
+      // 交给后端做完整密码策略校验
+    }
     setSaving(true)
     try {
       if (editing) {
-        await api.patch(`/admin/users/${editing.id}`, {
+        const payload: any = {
           name: form.name, role: form.role, title: form.title, dept: form.dept, description: form.description, color: form.color, status: form.status
-        })
-        message.success(`账号「${form.name}」已更新`)
+        }
+        if (form.password && editing.id !== user?.id) payload.password = form.password
+        await api.patch(`/admin/users/${editing.id}`, payload)
+        message.success(form.password && editing.id !== user?.id ? `账号「${form.name}」已更新并重置密码` : `账号「${form.name}」已更新`)
       } else {
         const res = await api.post('/admin/users', {
-          id: form.id || undefined, name: form.name, role: form.role, title: form.title, dept: form.dept, description: form.description, color: form.color
+          id: form.id || undefined, name: form.name, role: form.role, title: form.title, dept: form.dept, description: form.description, color: form.color, password: form.password
         })
-        message.success(`账号「${res.user.name}」已创建，可在登录页选择该账号进入`)
+        message.success(`账号「${res.user.name}」已创建，首次登录请使用设置的初始密码`)
       }
       setModalOpen(false)
       await load()
+      await refreshBootstrap()
     } catch (e: any) {
       message.error(e?.message || '保存失败')
     } finally {
@@ -133,6 +153,7 @@ export default function AccountsPage() {
       await api.patch(`/admin/users/${u.id}`, { status: next })
       message.success(next === '停用' ? `账号「${u.name}」已停用` : `账号「${u.name}」已启用`)
       await load()
+      await refreshBootstrap()
     } catch (e: any) {
       message.error(e?.message || '操作失败')
     } finally {
@@ -270,7 +291,7 @@ export default function AccountsPage() {
           type="info"
           showIcon
           style={{ marginBottom: 12 }}
-          message={<span style={{ fontSize: 12.5 }}>角色决定默认模块权限：超级管理员为全部权限（*），其他角色按默认权限集授予；可在编辑中调整角色与启用状态。</span>}
+          message={<span style={{ fontSize: 12.5 }}>角色决定默认模块权限：超级管理员为全部权限（*），其他角色按默认权限集授予；密码需满足长度≥8且包含字母与数字。停用/改角色/重置密码后该账号现有会话立即失效。</span>}
         />
         <div className="wb-stack" style={{ gap: 10 }}>
           <div className="wb-grid wb-grid-2" style={{ gap: 10 }}>
@@ -288,6 +309,19 @@ export default function AccountsPage() {
               <Input value={form.name} placeholder="账号显示姓名" onChange={(e) => setForm((f: any) => ({ ...f, name: e.target.value }))} />
             </div>
           </div>
+          {editing?.id === user?.id ? (
+            <Alert type="info" showIcon message={<span style={{ fontSize: 12.5 }}>修改本人密码请使用右上角用户菜单中的「修改密码」，以校验当前密码并保留当前会话。</span>} />
+          ) : (
+            <div>
+              <div className="wb-subtle">{editing ? '重置密码（可选，留空表示不修改；重置后该账号所有会话失效）' : '初始密码（必填，8-128 位且包含字母与数字）'}</div>
+              <Input.Password
+                value={form.password || ''}
+                placeholder={editing ? '留空则不修改密码' : '设置初始登录密码'}
+                autoComplete="new-password"
+                onChange={(e) => setForm((f: any) => ({ ...f, password: e.target.value }))}
+              />
+            </div>
+          )}
           <div className="wb-grid wb-grid-2" style={{ gap: 10 }}>
             <div>
               <div className="wb-subtle">角色</div>

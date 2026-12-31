@@ -31,8 +31,8 @@ function extractJson(text) {
   }
 }
 
-async function callDraftLlm({ system, messages, fetchImpl, maxTokens = 3200 }) {
-  const cfg = externalLlmConfig()
+async function callDraftLlm({ system, messages, fetchImpl, maxTokens = 3200, db = null }) {
+  const cfg = externalLlmConfig(db)
   if (!cfg || !cfg.baseUrl || !cfg.model) return null
   const impl = fetchImpl || globalThis.fetch
   const controller = new AbortController()
@@ -150,7 +150,7 @@ function fallbackAgentDraft(db, messages, current, actor) {
     scenarioKey,
     modelCode: current?.modelCode || (scenarioKey ? SCENARIO_MODEL[scenarioKey] : 'auto'),
     skills,
-    systemPrompt: FALLBACK_AGENT_DESC.replace('{name}', name).replace('{scenarioLabel}', label),
+    systemPrompt: current?.systemPrompt || FALLBACK_AGENT_DESC.replace('{name}', name).replace('{scenarioLabel}', label),
     openingMessage: `你好，我是${name}。${current?.tagline || `${label}专家`}，我可以读取企业系统数据为你分析并给出建议，请告诉我你的问题。`,
     suggestions: current?.suggestions?.length ? current.suggestions : scenarioKey === 'equipment' ? ['诊断 M-101 振动升高原因，并确认备件是否满足检修', '查看 M-101 当前测点、报警与油液化验结果'] : ['读取全部企业系统，概述当前关键数据', `围绕${label}帮我做一次跨系统分析`],
     workflow: current?.workflow?.length ? current.workflow : ['理解问题与目标', '调用只读工具读取企业系统与知识库', '关联分析并生成结论、建议与人工复核点', '涉及写操作进入人工审批'],
@@ -183,9 +183,9 @@ ${JSON.stringify(current || {})}
   const reqMessages = [{ role: 'system', content: system }, ...conv]
   if (!reqMessages.length || reqMessages[reqMessages.length - 1].role !== 'user') reqMessages.push({ role: 'user', content: '请根据以上对话输出智能体配置 JSON。' })
   try {
-    const llm = await callDraftLlm({ system: reqMessages[0].content, messages: reqMessages, fetchImpl })
+    const llm = await callDraftLlm({ system: reqMessages[0].content, messages: reqMessages, fetchImpl, db })
     if (llm?.parsed) {
-      const draft = sanitizeAgentDraft(db, llm.parsed.agent || llm.parsed.draft || {}, actor)
+      const draft = sanitizeAgentDraft(db, { ...(current || {}), ...(llm.parsed.agent || llm.parsed.draft || {}) }, actor)
       const reply = str(llm.parsed.reply, `已生成智能体草稿「${draft.name}」，你可以继续调整或点击「创建并上线」。`, 400)
       return { draft, reply, provider: llm.provider, model: llm.model, usedFallback: false }
     }
@@ -338,7 +338,7 @@ function fallbackSkillDraft(db, messages, current, actor) {
     rollback: current?.rollback || '审批前可撤回；写回失败按幂等键核实，不重复提交；保留审计链。',
     tags: current?.tags?.length ? current.tags : [category]
   }
-  base.skillMd = buildSkillMd(base)
+  base.skillMd = current?.skillMd || buildSkillMd(base)
   return { reply: `已根据你的描述生成技能包草稿「${base.name}」（${base.category} · ${base.agentLevel}），包含 SKILL.md、输入输出契约与验收规则；你可以继续调整，确认后点击「保存并上架」或「保存为草稿」。`, draft: sanitizeSkillDraft(db, base, actor) }
 }
 
@@ -360,9 +360,9 @@ ${JSON.stringify(current || {})}
   const reqMessages = [{ role: 'system', content: system }, ...conv]
   if (!reqMessages.length || reqMessages[reqMessages.length - 1].role !== 'user') reqMessages.push({ role: 'user', content: '请根据以上对话输出技能包 JSON。' })
   try {
-    const llm = await callDraftLlm({ system: system, messages: reqMessages, fetchImpl })
+    const llm = await callDraftLlm({ system: system, messages: reqMessages, fetchImpl, db })
     if (llm?.parsed) {
-      const draft = sanitizeSkillDraft(db, llm.parsed.skill || llm.parsed.draft || {}, actor)
+      const draft = sanitizeSkillDraft(db, { ...(current || {}), ...(llm.parsed.skill || llm.parsed.draft || {}) }, actor)
       const reply = str(llm.parsed.reply, `已生成技能包「${draft.name}」，你可以继续调整或点击保存/上架。`, 400)
       return { draft, reply, provider: llm.provider, model: llm.model, usedFallback: false }
     }
@@ -466,7 +466,7 @@ export function parseSkillImport(content, { filename = '', actor = null } = {}) 
     }
   }
   const titleHit = body.match(/^#\s+(.+)$/m)
-  const key = slugKey(meta.name || meta.key || filename.replace(/\.[^.]+$/, '') || titleHit?.[1] || 'imported-skill', 'imported-skill')
+  const key = slugKey(meta.key || meta.name || filename.replace(/\.[^.]+$/, '') || titleHit?.[1] || 'imported-skill', 'imported-skill')
   const name = (titleHit?.[1] || meta.name || key).trim().slice(0, 30)
   const firstPara = (body.match(/^>\s*(.+)$/m)?.[1] || body.split('\n').map((l) => l.trim()).find((l) => l && !l.startsWith('#') && !l.startsWith('---') && !l.startsWith('>')) || '').slice(0, 220)
   const description = String(meta.description || firstPara || `${name}（导入技能）`).slice(0, 400)
@@ -530,31 +530,52 @@ export function updateAgentRecord(db, id, patch = {}, actor) {
     err.status = 404
     throw err
   }
+  const isElevated = Boolean(actor && ['itot', 'admin'].includes(actor.role))
+  if (row.source === '内置' && !isElevated) {
+    const err = new Error('内置智能体仅 IT/OT 或超级管理员可修改')
+    err.status = 403
+    throw err
+  }
+  if (row.source !== '内置' && !isElevated && row.creator_id && actor?.id !== row.creator_id) {
+    const err = new Error('仅创建者或管理员可修改该智能体')
+    err.status = 403
+    throw err
+  }
+  if (patch.status !== undefined && !['草稿', '已上线', '已下线'].includes(String(patch.status))) {
+    const err = new Error('智能体状态必须为 草稿 / 已上线 / 已下线')
+    err.status = 400
+    throw err
+  }
+  const base = hydrateAgent(row)
+  const merged = {
+    name: patch.name !== undefined ? patch.name : base.name,
+    tagline: patch.tagline !== undefined ? patch.tagline : base.tagline,
+    description: patch.description !== undefined ? patch.description : base.description,
+    level: patch.level !== undefined ? patch.level : base.level,
+    scenarioKey: patch.scenarioKey !== undefined ? patch.scenarioKey : base.scenarioKey,
+    modelCode: patch.modelCode !== undefined ? patch.modelCode : base.modelCode,
+    skills: patch.skills !== undefined ? patch.skills : base.skills,
+    systemPrompt: patch.systemPrompt !== undefined ? patch.systemPrompt : base.systemPrompt,
+    openingMessage: patch.openingMessage !== undefined ? patch.openingMessage : base.openingMessage,
+    suggestions: patch.suggestions !== undefined ? patch.suggestions : base.suggestions,
+    workflow: patch.workflow !== undefined ? patch.workflow : base.workflow,
+    avatarColor: patch.avatarColor !== undefined ? patch.avatarColor : base.avatarColor
+  }
+  const clean = sanitizeAgentDraft(db, merged, actor)
+  const status = patch.status !== undefined ? String(patch.status) : (base.status || '已上线')
   const now = nowIso()
-  const map = {
-    name: patch.name, level: patch.level, scenarioKey: patch.scenarioKey, modelCode: patch.modelCode, description: patch.description,
-    tagline: patch.tagline, avatarColor: patch.avatarColor, systemPrompt: patch.systemPrompt, openingMessage: patch.openingMessage, status: patch.status, source: patch.source
-  }
-  const sets = []
-  const vals = []
-  const col = { name: 'name', level: 'level', scenarioKey: 'scenario_key', modelCode: 'model_code', description: 'description', tagline: 'tagline', avatarColor: 'avatar_color', systemPrompt: 'system_prompt', openingMessage: 'opening_message', status: 'status' }
-  for (const [k, c] of Object.entries(col)) {
-    if (map[k] !== undefined && map[k] !== null) {
-      sets.push(`${c} = ?`)
-      vals.push(String(map[k]).slice(0, 2400))
-    }
-  }
-  if (patch.skills !== undefined) { sets.push('skills_json = ?'); vals.push(JSON.stringify(asArr(patch.skills, 8, 80))) }
-  if (patch.suggestions !== undefined) { sets.push('suggestions_json = ?'); vals.push(JSON.stringify(asArr(patch.suggestions, 4, 100))) }
-  if (patch.workflow !== undefined) { sets.push('workflow_json = ?'); vals.push(JSON.stringify(asArr(patch.workflow, 8, 120))) }
-  if (patch.status === '已上线' && !row.published_at) { sets.push('published_at = ?'); vals.push(now) }
-  sets.push('updated_at = ?')
-  vals.push(now)
-  vals.push(row.id)
-  db.prepare(`UPDATE agents SET ${sets.join(', ')} WHERE id = ?`).run(...vals)
+  db.prepare(
+    `UPDATE agents SET name = ?, level = ?, scenario_key = ?, model_code = ?, skills_json = ?, description = ?, status = ?,
+      workflow_json = ?, tagline = ?, avatar_color = ?, system_prompt = ?, opening_message = ?, suggestions_json = ?,
+      published_at = CASE WHEN ? = '已上线' THEN COALESCE(published_at, ?) ELSE published_at END, updated_at = ? WHERE id = ?`
+  ).run(
+    clean.name, clean.level, clean.scenarioKey || null, clean.modelCode, JSON.stringify(clean.skills), clean.description, status,
+    JSON.stringify(clean.workflow), clean.tagline, clean.avatarColor, clean.systemPrompt, clean.openingMessage, JSON.stringify(clean.suggestions),
+    status, now, now, row.id
+  )
   appendAudit(db, {
     actor: actor || { id: 'system', name: '系统', role: 'system' }, action: 'agent.update', targetType: 'agent', targetId: row.id,
-    detail: { code: row.code, status: patch.status || undefined }
+    detail: { code: row.code, status, level: clean.level, scenarioKey: clean.scenarioKey || null }
   })
   return hydrateAgent(one(db, 'SELECT * FROM agents WHERE id = ?', row.id))
 }
@@ -576,7 +597,10 @@ export function createSkillRecord(db, { input = {}, actor, source = '对话创�
   const status = input.status === '已上架' ? '已上架' : '未上架'
   const lifecycle = status === '已上架' ? '已发布' : (input.lifecycle && ['草稿', '测试中', '已发布'].includes(input.lifecycle) ? input.lifecycle : '草稿')
   const now = nowIso()
-  const skillMd = clean.skillMd && clean.skillMd.includes(`name:`) ? clean.skillMd : buildSkillMd(clean)
+  let skillMd = clean.skillMd && clean.skillMd.includes('name:') ? clean.skillMd : buildSkillMd(clean)
+  if (key !== clean.key && /^---\s*\n[\s\S]*?\nname:\s*.*$/m.test(skillMd)) {
+    skillMd = skillMd.replace(/^(---\s*\n[\s\S]*?\nname:\s*).*$/m, `$1${key}`)
+  }
   db.prepare(
     `INSERT INTO skills (id, key, name, category, icon, description, version, owner, agent_level, lifecycle, applicable,
       inputs_json, outputs_json, data_sources_json, tools_json, acceptance_json, rollback, stats_json, skill_md,
@@ -600,6 +624,17 @@ export function publishSkillRecord(db, id, actor, publish = true) {
   if (!row) {
     const err = new Error('技能不存在')
     err.status = 404
+    throw err
+  }
+  const isElevated = Boolean(actor && ['itot', 'admin'].includes(actor.role))
+  if (row.source === '内置' && !isElevated) {
+    const err = new Error('内置技能仅 IT/OT 或超级管理员可上架/下架')
+    err.status = 403
+    throw err
+  }
+  if (row.source !== '内置' && !isElevated && row.author_id && actor?.id !== row.author_id) {
+    const err = new Error('仅创建者或管理员可上架/下架该技能')
+    err.status = 403
     throw err
   }
   const now = nowIso()

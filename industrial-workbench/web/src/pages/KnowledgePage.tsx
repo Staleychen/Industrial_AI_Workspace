@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Alert, Button, Input, Select, Table, Tabs, Tag } from 'antd'
 import { message } from '../utils/feedback'
 import { SearchOutlined, ReloadOutlined, FileTextOutlined } from '@ant-design/icons'
@@ -7,6 +8,7 @@ import { useLoader } from '../api/hooks'
 import { PageHeader, Loading, ErrorBox, StatusTag, StatCard, formatDate, renderValue } from '../components/common'
 
 export default function KnowledgePage() {
+  const navigate = useNavigate()
   const [tab, setTab] = useState('assets')
   const know = useLoader('/knowledge')
   const semantic = useLoader('/semantic/equipment')
@@ -23,10 +25,18 @@ export default function KnowledgePage() {
 
   useEffect(() => {
     if (!selectedId) return
+    let cancelled = false
     api
       .get(`/knowledge/${selectedId}`)
-      .then((res) => setDetail(res))
-      .catch(() => setDetail(null))
+      .then((res) => {
+        if (!cancelled) setDetail(res)
+      })
+      .catch(() => {
+        if (!cancelled) setDetail(null)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [selectedId])
 
   const doSearch = async () => {
@@ -66,6 +76,8 @@ export default function KnowledgePage() {
       />
 
       {know.error ? <ErrorBox message={know.error} onRetry={know.reload} /> : null}
+      {semantic.error ? <ErrorBox message={`语义模型：${semantic.error}`} onRetry={semantic.reload} /> : null}
+      {metrics.error ? <ErrorBox message={`指标口径：${metrics.error}`} onRetry={metrics.reload} /> : null}
 
       <Tabs
         activeKey={tab}
@@ -85,7 +97,10 @@ export default function KnowledgePage() {
                     <Input
                       value={searchText}
                       onChange={(e) => setSearchText(e.target.value)}
-                      onPressEnter={doSearch}
+                      onPressEnter={(e) => {
+                        if ((e.nativeEvent as any).isComposing || (e.nativeEvent as any).keyCode === 229) return
+                        doSearch()
+                      }}
                       placeholder="例如：M-101 振动 7.1 报警阈值 / 冷却速率 超窗口 / 煤气 两人同行"
                     />
                     <Button type="primary" icon={<SearchOutlined />} loading={searching} onClick={doSearch}>
@@ -275,17 +290,36 @@ export default function KnowledgePage() {
           {
             key: 'quality',
             label: '数据质量',
-            children: dq ? (
+            children: quality.error || (!dq && !quality.loading) ? (
+              <ErrorBox message={quality.error || '数据质量加载失败'} onRetry={quality.reload} />
+            ) : dq ? (
               <div className="wb-stack" style={{ gap: 16 }}>
+                {(() => {
+                  const platformNames = ['连接器可用率', '审计链完整性']
+                  const knowledgeChecks = (dq.checks || []).filter((c: any) => !platformNames.includes(c.name))
+                  const passedCount = knowledgeChecks.filter((c: any) => c.status === 'pass').length
+                  return (
+                    <>
                 <div className="wb-grid wb-grid-4">
-                  <StatCard title="数据质量评分" value={dq.score} suffix="分" color={dq.score >= 90 ? '#3CAD87' : '#F3AD48'} />
+                  <StatCard title="数据质量评分" value={dq.score} suffix="分" color={dq.score >= 90 ? '#3CAD87' : '#F3AD48'} hint="全平台综合评分（含知识/语义/连接器/审计）" />
                   <StatCard title="知识资产" value={dq.summary.knowledgeAssets} suffix="份" hint={`过期降级 ${dq.summary.degradedKnowledge} 份`} />
                   <StatCard title="设备 / 测点" value={`${dq.summary.equipment} / ${dq.summary.sensors}`} hint="语义模型覆盖" />
-                  <StatCard title="连接器" value={`${dq.summary.healthyConnectors} / ${dq.summary.connectors}`} suffix="正常" color="#2A80E9" />
+                  <StatCard title="知识维度检查" value={`${passedCount} / ${knowledgeChecks.length}`} suffix="通过" color="#2A80E9" hint="知识/语义/编码/量纲（连接器与审计归口其他模块）" />
                 </div>
+                <Alert
+                  type="info"
+                  showIcon
+                  message={
+                    <span style={{ fontSize: 12.5 }}>
+                      平台级健康检查（连接器可用率、审计链完整性）已归口：连接器健康请在「连接与模型」查看，审计链完整性请到「治理与审计」校验，避免多处重复展示。
+                      <Button type="link" size="small" style={{ paddingInline: 6 }} onClick={() => navigate('/connections')}>前往连接与模型</Button>
+                      <Button type="link" size="small" style={{ paddingInline: 6 }} onClick={() => navigate('/governance')}>前往治理与审计</Button>
+                    </span>
+                  }
+                />
                 <div className="wb-card">
-                  <div className="wb-card-title">质量检查项</div>
-                  {dq.checks.map((c: any) => (
+                  <div className="wb-card-title">知识与语义质量检查项</div>
+                  {knowledgeChecks.map((c: any) => (
                     <div key={c.name} style={{ display: 'flex', gap: 10, padding: '8px 0', borderBottom: '1px dashed var(--border)', alignItems: 'flex-start' }}>
                       <Tag color={c.status === 'pass' ? 'green' : c.status === 'warn' ? 'orange' : 'red'} style={{ marginInlineEnd: 0, minWidth: 48, textAlign: 'center' }}>
                         {c.status === 'pass' ? '通过' : c.status === 'warn' ? '关注' : '失败'}
@@ -300,6 +334,9 @@ export default function KnowledgePage() {
                     </div>
                   ))}
                 </div>
+                    </>
+                  )
+                })()}
                 <div className="wb-card">
                   <div className="wb-card-title">过期降级知识</div>
                   {dq.degradedAssets?.length ? (

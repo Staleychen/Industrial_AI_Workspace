@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Alert, Button, Input, Modal, Select, Spin, Table, Tag, Tooltip } from 'antd'
 import { message } from '../utils/feedback'
@@ -133,6 +133,7 @@ export default function DispatchConsole() {
   const [expanded, setExpanded] = useState<Record<number, boolean>>({})
   const [artifactOpen, setArtifactOpen] = useState(false)
   const [loadingRunId, setLoadingRunId] = useState('')
+  const reqTokenRef = useRef(0)
 
   const scenarios: any[] = scenariosLoader.data?.scenarios || []
   const models: any[] = modelsLoader.data?.models || []
@@ -154,6 +155,12 @@ export default function DispatchConsole() {
   }, [run, reveal])
 
   const selectScenario = (key: string) => {
+    if (running) {
+      message.warning('正在执行综合调度，请稍候…')
+      return
+    }
+    reqTokenRef.current += 1
+    setLoadingRunId('')
     setScenarioKey(key)
     setRun(null)
     setReveal(0)
@@ -163,35 +170,44 @@ export default function DispatchConsole() {
   }
 
   const startRun = async () => {
-    if (!selected) return
+    if (!selected || running) return
+    const token = ++reqTokenRef.current
+    setLoadingRunId('')
     setRunning(true)
     setRun(null)
     setReveal(0)
     setExpanded({})
     try {
       const res = await api.post('/dispatch/run', { scenarioKey: selected.key, modelCode, question: question.trim() || selected.question })
+      if (token !== reqTokenRef.current) return
       setRun(res)
       runsLoader.reload()
     } catch (e: any) {
-      message.error(e.message || '综合调度执行失败')
+      if (token === reqTokenRef.current) message.error(e.message || '综合调度执行失败')
     } finally {
-      setRunning(false)
+      if (token === reqTokenRef.current) setRunning(false)
     }
   }
 
   const openHistory = async (item: any) => {
+    if (running) {
+      message.warning('正在执行综合调度，请稍候…')
+      return
+    }
     if (item.id === run?.id) return
+    const token = ++reqTokenRef.current
     setLoadingRunId(item.id)
     try {
       const res = await api.get(`/dispatch/runs/${item.id}`)
+      if (token !== reqTokenRef.current) return
       setRun(res)
       setReveal(res.steps?.length || 0)
       setExpanded({})
       setScenarioKey(res.scenarioKey)
     } catch (e: any) {
-      message.error(e.message || '加载调度记录失败')
+      if (token === reqTokenRef.current) message.error(e.message || '加载调度记录失败')
     } finally {
-      setLoadingRunId('')
+      if (token === reqTokenRef.current) setLoadingRunId('')
     }
   }
 
@@ -261,6 +277,7 @@ export default function DispatchConsole() {
             <Select
               style={{ width: '100%' }}
               value={modelCode}
+              disabled={running}
               onChange={setModelCode}
               options={[
                 { value: 'auto', label: 'auto（自动路由 · 按数据敏感度与任务类型选择）' },
@@ -277,6 +294,7 @@ export default function DispatchConsole() {
             <Input.TextArea
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
+              disabled={running}
               autoSize={{ minRows: 3, maxRows: 6 }}
               placeholder="描述需要跨系统综合调度的业务目标…"
             />

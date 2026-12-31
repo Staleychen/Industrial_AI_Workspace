@@ -4,7 +4,6 @@ import { Alert, Button, Select, Table, Tag } from 'antd'
 import { message } from '../../utils/feedback'
 import { PlayCircleOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
 import { api } from '../../api/client'
-import { useWorkspace } from '../../api/hooks'
 import { Loading, StatCard, StatusTag, formatDateTime } from '../../components/common'
 import ArtifactList from '../../components/ArtifactList'
 import TaskCard from '../../components/TaskCard'
@@ -31,9 +30,8 @@ function computeDeviations(params: any) {
   })
 }
 
-export default function QualityApp() {
+export default function QualityApp({ ws, loading = false, reload = () => undefined }: any = {}) {
   const navigate = useNavigate()
-  const { ws, loading, reload } = useWorkspace('quality')
   const defects = ws?.defects || []
   const [defectId, setDefectId] = useState('qd-1')
   const [running, setRunning] = useState(false)

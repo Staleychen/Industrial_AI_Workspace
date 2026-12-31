@@ -58,9 +58,11 @@ export default function SkillImportModal({
   const [publish, setPublish] = useState(false)
   const [loading, setLoading] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  const fileSeqRef = useRef(0)
 
   useEffect(() => {
     if (!open) return
+    fileSeqRef.current += 1
     setContent('')
     setFilename('')
     setPublish(false)
@@ -69,23 +71,37 @@ export default function SkillImportModal({
 
   const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
+    const input = e.target
     if (!file) return
+    input.value = ''
+    const seq = ++fileSeqRef.current
+    if (!/\.(md|markdown|txt|json)$/i.test(file.name)) {
+      setContent('')
+      setFilename('')
+      message.warning('仅支持 .md / .markdown / .txt / .json 文本技能文件')
+      return
+    }
     if (file.size > 512 * 1024) {
+      setContent('')
+      setFilename('')
       message.warning('文件过大（>512KB），请精简后再导入')
       return
     }
     const reader = new FileReader()
     reader.onload = () => {
+      if (seq !== fileSeqRef.current) return
       setContent(String(reader.result || ''))
       setFilename(file.name)
       message.success(`已读取 ${file.name}，请确认内容后点击「导入技能」`)
     }
-    reader.onerror = () => message.error('文件读取失败')
+    reader.onerror = () => {
+      if (seq === fileSeqRef.current) message.error('文件读取失败')
+    }
     reader.readAsText(file, 'utf-8')
-    e.target.value = ''
   }
 
   const submit = async () => {
+    if (loading) return
     if (!content.trim()) {
       message.warning('请粘贴 SKILL.md 内容或选择技能文件')
       return
@@ -112,7 +128,7 @@ export default function SkillImportModal({
       footer={[
         <Button key="sample" onClick={() => { setContent(SAMPLE); setFilename('bearing-lubrication-check.SKILL.md') }} style={{ float: 'left' }}>填入示例 SKILL.md</Button>,
         <Button key="cancel" onClick={onClose}>取消</Button>,
-        <Button key="ok" type="primary" icon={<UploadOutlined />} loading={loading} onClick={submit}>导入技能</Button>
+        <Button key="ok" type="primary" icon={<UploadOutlined />} loading={loading} disabled={loading} onClick={submit}>导入技能</Button>
       ]}
     >
       <Alert

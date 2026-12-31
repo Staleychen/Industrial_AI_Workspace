@@ -4,13 +4,11 @@ import { Alert, Button, Table, Tag } from 'antd'
 import { message } from '../../utils/feedback'
 import { PlayCircleOutlined } from '@ant-design/icons'
 import { api } from '../../api/client'
-import { useWorkspace } from '../../api/hooks'
 import { Loading, StatCard, RiskTag } from '../../components/common'
 import ArtifactList from '../../components/ArtifactList'
 
-export default function KittingApp() {
+export default function KittingApp({ ws, loading = false, reload = () => undefined }: any = {}) {
   const navigate = useNavigate()
-  const { ws, loading, reload } = useWorkspace('kitting')
   const [running, setRunning] = useState(false)
   const analysis = ws?.analysis || {}
   const metrics = analysis.metrics || {}

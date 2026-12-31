@@ -7,14 +7,19 @@ import { api } from '../api/client'
 import { RiskTag, StatusTag, formatDateTime, renderValue } from './common'
 
 export function canApprove(approval: any, user: any): boolean {
-  if (!user) return false
-  if (['manager', 'itot', 'admin'].includes(user.role)) return true
+  if (!user || !approval) return false
+  // 职责分离：申请人不能审批自己提交的申请
+  if (approval.requestedBy && user.id && approval.requestedBy === user.id) return false
+  const perms: string[] = Array.isArray(user.permissions) ? user.permissions : []
+  if (perms.includes('*') || perms.includes('approvals:approve_all')) return true
   const role = approval.approverRole
-  if (user.role === role) return true
-  if (role === 'equipment' && user.role === 'equipment') return true
-  if (role === 'quality' && user.role === 'quality') return true
-  if (role === 'process' && user.role === 'process') return true
-  return false
+  const action = approval.actionType
+  let required = ''
+  if (role === 'equipment' || action === 'write_work_order') required = 'approvals:approve_work_order'
+  else if (role === 'quality' || action === 'write_qms_action') required = 'approvals:approve_quality'
+  else if (role === 'process' || action === 'process_change') required = 'approvals:approve_process'
+  else if (role) required = `approvals:approve_${role}`
+  return Boolean(required && perms.includes(required))
 }
 
 const ROLE_LABEL: Record<string, string> = {
@@ -219,7 +224,11 @@ export default function ApprovalCard({
             </Button>
           </>
         ) : isPending ? (
-          <span className="wb-subtle">当前登录角色（{user?.roleName || '-'}）无权审批此动作，需由 {ROLE_LABEL[approval.approverRole] || approval.approverRole} 处理</span>
+          <span className="wb-subtle">
+            {approval.requestedBy && user?.id === approval.requestedBy
+              ? '申请人不能审批本人提交的申请（职责分离），请由其他具备权限的人员复核'
+              : `当前账号（${user?.name || user?.roleName || '-'}）缺少该动作的审批权限，需由 ${ROLE_LABEL[approval.approverRole] || approval.approverRole} 或具备审批权限的管理人员处理`}
+          </span>
         ) : null}
       </div>
 

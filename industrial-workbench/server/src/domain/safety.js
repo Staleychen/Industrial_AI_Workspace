@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 // 安全培训与合规：规程问答（带引用）、题库考核、隐患分析
 export function answerSafetyQuestion(question, clauses = []) {
   if (!clauses.length) {
@@ -37,7 +38,13 @@ function normalizeOptions(q) {
 }
 
 export function buildQuiz(questions = [], count = 5) {
-  const picked = questions.slice(0, Math.max(1, Math.min(count, questions.length)))
+  const pool = [...questions]
+  // Fisher-Yates 加密随机洗牌，避免每次固定抽取前 N 题
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(0, i + 1)
+    ;[pool[i], pool[j]] = [pool[j], pool[i]]
+  }
+  const picked = pool.slice(0, Math.max(1, Math.min(count, pool.length)))
   return picked.map((q) => ({
     id: q.id,
     category: q.category,

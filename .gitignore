@@ -65,3 +65,6 @@ Thumbs.db
 
 # ===== 演示视频输出（可由 npm run demo:video 重新生成）=====
 demo/
+# 审计链侧锚点文件 / 端到端测试报告（运行期产物）
+*.audit-anchor
+e2e/*-report.json

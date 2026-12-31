@@ -52,9 +52,13 @@ export default function AgentCreateDrawer({
   const [models, setModels] = useState<any[]>([])
   const [creating, setCreating] = useState<'online' | 'draft' | ''>('')
   const scrollRef = useRef<HTMLDivElement>(null)
+  const sessionTokenRef = useRef(0)
 
   useEffect(() => {
+    sessionTokenRef.current += 1
     if (!open) return
+    setSending(false)
+    setCreating('')
     setMessages([{ id: 'greeting', role: 'assistant', content: GREETING, greeting: true }])
     setInput('')
     setDraft(null)
@@ -75,38 +79,43 @@ export default function AgentCreateDrawer({
     setMessages(nextMessages)
     setInput('')
     setSending(true)
+    const token = sessionTokenRef.current
     try {
-      const payloadMessages = nextMessages.filter((m) => !m.greeting).map((m) => ({ role: m.role, content: m.content }))
+      const payloadMessages = nextMessages.filter((m) => !m.greeting && !m.error).map((m) => ({ role: m.role, content: m.content }))
       const res = await api.post('/agents/draft', { messages: payloadMessages, current: draft })
+      if (token !== sessionTokenRef.current) return
       setDraft(res.draft)
       setProviderInfo(`${res.provider === 'local' ? '本地模板' : 'DeepSeek'}${res.usedFallback ? '（模型不可用，已本地生成）' : ''} · ${res.model || '-'}`)
       setMessages((prev) => [...prev, { id: `a-${Date.now()}`, role: 'assistant', content: res.reply || '已更新智能体草稿。' }])
     } catch (e: any) {
+      if (token !== sessionTokenRef.current) return
       setMessages((prev) => [...prev, { id: `a-${Date.now()}`, role: 'assistant', content: `生成草稿失败：${e?.message || e}`, error: true }])
       message.error(e?.message || '生成智能体草稿失败')
     } finally {
-      setSending(false)
+      if (token === sessionTokenRef.current) setSending(false)
     }
   }
 
   const setField = (key: string, value: any) => setDraft((d: any) => ({ ...d, [key]: value }))
 
   const create = async (mode: 'online' | 'draft') => {
-    if (!draft) return
+    if (!draft || creating) return
     if (!String(draft.name || '').trim()) {
       message.warning('请先填写智能体名称')
       return
     }
+    const token = sessionTokenRef.current
     setCreating(mode)
     try {
       const res = await api.post('/agents', { ...draft, status: mode === 'online' ? '已上线' : '草稿' })
+      if (token !== sessionTokenRef.current) return
       message.success(mode === 'online' ? `智能体「${res.agent.name}」已创建并上线` : `智能体「${res.agent.name}」已保存为草稿`)
       onCreated?.(res.agent)
       onClose()
     } catch (e: any) {
-      message.error(e?.message || '创建智能体失败')
+      if (token === sessionTokenRef.current) message.error(e?.message || '创建智能体失败')
     } finally {
-      setCreating('')
+      if (token === sessionTokenRef.current) setCreating('')
     }
   }
 
@@ -159,6 +168,7 @@ export default function AgentCreateDrawer({
             placeholder="描述你想要的专家，例如：帮我创建一位专注高炉喷煤能耗分析的专家，叫能耗管家，关联能耗分析技能…"
             disabled={sending}
             onPressEnter={(e) => {
+              if ((e.nativeEvent as any).isComposing || (e.nativeEvent as any).keyCode === 229) return
               if (!e.shiftKey) {
                 e.preventDefault()
                 send()

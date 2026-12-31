@@ -6,17 +6,18 @@ function round(n, d = 4) {
 
 export const batches = [
   { id: 'b-1217', batch_no: 'B20261217', product: '烧结齿轮坯', line: '烧结线', start_at: '2026-12-17 08:10', end_at: '2026-12-17 16:40', qty: 1180, fpy: 0.972, params_json: { 烧结温度: 1152, 冷却速率: 25.4, 保温时间: 45, 配碳量: 4.4 } },
-  { id: 'b-1218', batch_no: 'B20261218', product: '烧结齿轮坯', line: '烧结线', start_at: '2026-12-18 08:05', end_at: '2026-12-18 17:20', qty: 1200, fpy: 0.918, params_json: { 烧结温度: 1185, 冷却速率: 38, 保温时间: 42, 配碳量: 4.45 } },
+  { id: 'b-1218', batch_no: 'B20261218', product: '烧结齿轮坯', line: '烧结线', start_at: '2026-12-18 08:05', end_at: '2026-12-18 17:20', qty: 1200, fpy: 0.985, params_json: { 烧结温度: 1185, 冷却速率: 38, 保温时间: 42, 配碳量: 4.45 } },
   { id: 'b-1219', batch_no: 'B20261219', product: '烧结齿轮坯', line: '烧结线', start_at: '2026-12-19 08:12', end_at: '2026-12-19 16:35', qty: 1210, fpy: 0.968, params_json: { 烧结温度: 1156, 冷却速率: 26.8, 保温时间: 46, 配碳量: 4.4 } },
   { id: 'b-1224', batch_no: 'B20261224', product: '烧结齿轮坯', line: '烧结线', start_at: '2026-12-24 08:00', end_at: '2026-12-24 16:50', qty: 1185, fpy: 0.974, params_json: { 烧结温度: 1151, 冷却速率: 24.9, 保温时间: 44, 配碳量: 4.35 } },
-  { id: 'b-1226', batch_no: 'B20261226', product: '烧结齿轮坯', line: '烧结线', start_at: '2026-12-26 08:08', end_at: '2026-12-26 17:05', qty: 1195, fpy: 0.963, params_json: { 烧结温度: 1160, 冷却速率: 27.2, 保温时间: 45, 配碳量: 4.42 } }
+  { id: 'b-1226', batch_no: 'B20261226', product: '烧结齿轮坯', line: '烧结线', start_at: '2026-12-26 08:08', end_at: '2026-12-26 17:05', qty: 1195, fpy: 0.963, params_json: { 烧结温度: 1160, 冷却速率: 27.2, 保温时间: 45, 配碳量: 4.42 } },
+  { id: 'b-1228', batch_no: 'B20261228', product: '烧结齿轮坯', line: '烧结线', start_at: '2026-12-28 09:30', end_at: '2026-12-28 17:20', qty: 1180, fpy: 0.985, params_json: { 烧结温度: 1168, 冷却速率: 31.5, 保温时间: 43, 配碳量: 4.42 } }
 ]
 
 export const qualityDefects = [
   {
     id: 'qd-1', code: 'QF-20261218-03', batch_no: 'B20261218', product: '烧结齿轮坯', defect_type: '烧结裂纹', qty: 18,
     found_at: '2026-12-18 14:30', station: '烧结炉出口', status: '处理中', severity: '高',
-    description: '烧结炉出口抽检发现端面与齿根多处细小裂纹，集中在批次中后段；同批次已在制品 860 件隔离复检。',
+    description: '烧结炉出口抽检发现端面与齿根多处细小裂纹，集中在批次中后段；同批次已在制品 86 件隔离复检。',
     params_json: {
       actual: { 烧结温度: 1185, 冷却速率: 38, 保温时间: 42, 配碳量: 4.45 },
       standard: {
@@ -51,6 +52,20 @@ export const qualityDefects = [
         保温时间: { target: 45, min: 40, max: 50 }
       }
     }
+  },
+  {
+    id: 'qd-5', code: 'QF-20261228-01', batch_no: 'B20261228', product: '烧结齿轮坯', defect_type: '烧结裂纹', qty: 18,
+    found_at: '2026-12-28 16:50', station: '烧结炉出口', status: '处理中', severity: '高',
+    description: '抽检发现端面细小裂纹，批次待检隔离。',
+    params_json: {
+      actual: { 烧结温度: 1168, 冷却速率: 31.5, 保温时间: 43, 配碳量: 4.42 },
+      standard: {
+        烧结温度: { target: 1150, min: 1130, max: 1165 },
+        冷却速率: { target: 25, min: 20, max: 30 },
+        保温时间: { target: 45, min: 40, max: 50 },
+        配碳量: { target: 4.4, min: 4.2, max: 4.6 }
+      }
+    }
   }
 ]
 
@@ -62,12 +77,14 @@ export const customerComplaints = [
 export const kpiDaily = (() => {
   const rows = []
   const dates = ['2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27', '2026-12-28']
+  const downtimeByDate = { '2026-12-18': 80, '2026-12-21': 80, '2026-12-22': 50, '2026-12-23': 120, '2026-12-27': 155, '2026-12-28': 115 }
+  const outputByDate = { '2026-12-27': 1190, '2026-12-28': 2017 }
   dates.forEach((date, i) => {
     const wave = Math.sin(i / 2.2)
     const availability = round(0.9 + wave * 0.022 - (i === 3 ? 0.05 : 0), 4)
     const performance = round(0.93 + Math.cos(i / 3) * 0.018, 4)
     const quality = round(0.972 + Math.sin(i / 2.7) * 0.007 - (i === 3 ? 0.045 : 0), 4)
-    const fpy = round(Math.min(0.99, quality + 0.005), 4)
+    const fpy = round(Math.max(0, quality - 0.005), 4)
     const oee = round(availability * performance * quality, 4)
     rows.push({
       id: `kpi-${date}`,
@@ -79,9 +96,9 @@ export const kpiDaily = (() => {
       quality,
       fpy,
       defect_rate: round(1 - fpy, 4),
-      downtime_min: round(32 + wave * 12 + (i === 3 ? 38 : 0), 1),
+      downtime_min: downtimeByDate[date] ?? round(32 + wave * 12 + (i === 3 ? 38 : 0), 1),
       energy_kwh: round(33200 + wave * 1600, 1),
-      output_qty: Math.round(2260 + wave * 120 - (i === 3 ? 140 : 0)),
+      output_qty: outputByDate[date] ?? Math.round(2260 + wave * 120 - (i === 3 ? 140 : 0)),
       cost: round(186000 + wave * 9000, 1)
     })
   })
@@ -89,10 +106,10 @@ export const kpiDaily = (() => {
 })()
 
 export const productionShifts = [
-  { id: 'sh-1', date: '2026-12-28', shift: '夜班', line: '一号喷煤线', leader: '王建国', output_qty: 412, target_qty: 430, downtime_min: 22, key_events_json: ['02:10 M-101 振动 X 向升至 7.18 mm/s 触发高报警', '03:40 振动趋势持续上升，已上报设备工程师'], handover_json: { mustKnow: ['M-101 振动与轴承温度持续上升，原因待诊断'], todo: ['持续监控 M-101 振动趋势，异常立即停机上报'] }, summary: '夜班喷煤量略低于目标 18 吨，主要受磨机振动升高影响降负荷运行。' },
-  { id: 'sh-2', date: '2026-12-28', shift: '白班', line: '一号喷煤线', leader: '李海', output_qty: 425, target_qty: 430, downtime_min: 15, key_events_json: ['M-101 振动维持在 7.1 mm/s 附近'], handover_json: { mustKnow: ['M-101 处于预警状态'], todo: ['等待设备诊断结论'] }, summary: '白班运行基本平稳，磨机振动仍处于预警区。' },
-  { id: 'sh-3', date: '2026-12-28', shift: '白班', line: '烧结线', leader: '赵磊', output_qty: 1180, target_qty: 1200, downtime_min: 18, key_events_json: ['B20261218 批次裂纹 18 件已隔离'], handover_json: { mustKnow: ['烧结裂纹批次围堵进行中'], todo: ['跟踪 8D 措施落实情况'] }, summary: '烧结线产量略低于目标，批次裂纹已启动围堵。' },
-  { id: 'sh-4', date: '2026-12-27', shift: '夜班', line: '烧结线', leader: '孙强', output_qty: 1190, target_qty: 1200, downtime_min: 12, key_events_json: ['烧结温度波动增大'], handover_json: { mustKnow: ['烧结温度需关注'], todo: ['每 2 小时复核烧结温度'] }, summary: '生产基本正常。' }
+  { id: 'sh-1', date: '2026-12-28', shift: '夜班', line: '一号喷煤线', leader: '王建国', output_qty: 412, target_qty: 430, downtime_min: 90, key_events_json: ['02:10 M-101 振动 X 向升至 7.611 mm/s 触发高报警（报警阈值 7.1 mm/s）', '02:10–03:40 振动升高报警降负荷检查停机 90 分钟（DT-20261228-01）', '03:40 润滑油水分 0.214% 超过报警阈值 0.2%，已上报设备工程师'], handover_json: { mustKnow: ['M-101 振动与轴承温度持续上升、油液水分超报警阈值，原因待诊断'], todo: ['持续监控 M-101 振动趋势，异常立即停机上报'] }, summary: '夜班喷煤量略低于目标 18 吨，主要受磨机振动升高影响降负荷运行并停机检查 90 分钟。' },
+  { id: 'sh-2', date: '2026-12-28', shift: '白班', line: '一号喷煤线', leader: '李海', output_qty: 425, target_qty: 430, downtime_min: 0, key_events_json: ['M-101 振动 X 向 7.611 mm/s，仍处于报警区'], handover_json: { mustKnow: ['M-101 处于报警状态'], todo: ['等待设备诊断结论'] }, summary: '白班运行基本平稳，磨机振动仍处于报警区。' },
+  { id: 'sh-3', date: '2026-12-28', shift: '白班', line: '烧结线', leader: '赵磊', output_qty: 1180, target_qty: 1200, downtime_min: 25, key_events_json: ['11:20–11:45 冷却段风量调整停机 25 分钟（DT-20261228-02）', 'B20261228 批次发现裂纹 18 件，待检隔离'], handover_json: { mustKnow: ['烧结裂纹批次围堵进行中'], todo: ['跟踪 8D 措施落实情况'] }, summary: '烧结线产量略低于目标，冷却段风量调整停机 25 分钟，批次裂纹已启动围堵。' },
+  { id: 'sh-4', date: '2026-12-27', shift: '夜班', line: '烧结线', leader: '孙强', output_qty: 1190, target_qty: 1200, downtime_min: 155, key_events_json: ['烧结温度波动增大', '烧结线布料机皮带跑偏停机 35 分钟（DT-20261227-04）', '机加一线合金钢棒料缺料停机 120 分钟（DT-20261227-03）'], handover_json: { mustKnow: ['烧结温度需关注', '当日累计停机 155 分钟（含机加一线缺料停机）'], todo: ['每 2 小时复核烧结温度'] }, summary: '夜班烧结线产量略低于目标，叠加设备故障与机加一线缺料停机，当日累计停机 155 分钟。' }
 ]
 
 export const energyRecords = (() => {
@@ -136,25 +153,34 @@ export const materialKits = [
   {
     id: 'mk-1', order_no: 'MO-20261228-01', product: '烧结齿轮坯', qty: 1200, required_date: '2026-12-30', status: '缺料', risk: '中',
     kits_json: [
-      { material: '烧结矿粉', required: 40000, available: 38000, unit: 'kg', supplier: '宏达粉体', eta: '2026-12-31' },
+      { material: '烧结矿粉', required: 40000, available: 38000, unit: 'kg', supplier: '宏达粉体', eta: '2026-12-31', po_no: 'PO-20261226-01' },
       { material: '合金添加剂', required: 600, available: 650, unit: 'kg', supplier: '金川材料', eta: '2026-12-27' },
       { material: '包装箱', required: 80, available: 96, unit: '个', supplier: '恒信包装', eta: '2026-12-26' }
     ]
   },
-  { id: 'mk-2', order_no: 'MO-20261229-02', product: '烧结齿轮坯', qty: 900, required_date: '2027-01-02', status: '齐套', risk: '低', kits_json: [{ material: '烧结矿粉', required: 30000, available: 34000, unit: 'kg', supplier: '宏达粉体', eta: '2026-12-29' }, { material: '包装箱', required: 60, available: 96, unit: '个', supplier: '恒信包装', eta: '2026-12-26' }] },
+  {
+    id: 'mk-2', order_no: 'MO-20261229-02', product: '烧结齿轮坯', qty: 900, required_date: '2027-01-02', status: '缺料', risk: '中',
+    kits_json: [
+      { material: '烧结矿粉', required: 30000, available: 0, unit: 'kg', supplier: '宏达粉体', eta: null, note: '库存 38000 kg 已由 MO-20261228-01 占用；无在途可用量，需新增采购计划' },
+      { material: '包装箱', required: 60, available: 16, unit: '个', supplier: '恒信包装', eta: null, note: '库存 96 个中 80 个已由 MO-20261228-01 占用' }
+    ]
+  },
   {
     id: 'mk-3', order_no: 'MO-20261230-03', product: '液压缸毛坯', qty: 500, required_date: '2026-12-31', status: '缺料', risk: '高',
     kits_json: [
-      { material: '合金钢棒料', required: 500, available: 200, unit: '件', supplier: '宝钢特材', eta: '2027-01-04' },
+      { material: '合金钢棒料', required: 500, available: 200, unit: '件', supplier: '宝钢特材', eta: '2027-01-04', po_no: 'PO-20261220-02' },
       { material: '密封件', required: 500, available: 520, unit: '件', supplier: '派克密封', eta: '2026-12-28' }
     ]
   },
-  { id: 'mk-4', order_no: 'MO-20261231-04', product: '液压缸毛坯', qty: 300, required_date: '2027-01-03', status: '齐套', risk: '低', kits_json: [{ material: '合金钢棒料', required: 300, available: 420, unit: '件', supplier: '宝钢特材', eta: '2026-12-30' }] },
-  { id: 'mk-5', order_no: 'MO-20261227-05', product: '烧结齿轮坯', qty: 600, required_date: '2026-12-29', status: '缺料', risk: '中', kits_json: [{ material: '石墨润滑剂', required: 120, available: 70, unit: 'kg', supplier: '北方碳素', eta: null }] }
+  {
+    id: 'mk-4', order_no: 'MO-20261231-04', product: '液压缸毛坯', qty: 300, required_date: '2027-01-03', status: '缺料', risk: '中',
+    kits_json: [{ material: '合金钢棒料', required: 300, available: 200, unit: '件', supplier: '宝钢特材', eta: '2027-01-04', po_no: 'PO-20261220-02' }]
+  },
+  { id: 'mk-5', order_no: 'MO-20261227-05', product: '烧结齿轮坯', qty: 600, required_date: '2026-12-29', status: '缺料', risk: '高', kits_json: [{ material: '石墨润滑剂', required: 120, available: 70, unit: 'kg', supplier: '北方碳素', eta: '2027-01-02', po_no: 'PO-20261222-03' }] }
 ]
 
 export const workOrders = [
-  { id: 'wo-1', code: 'WO-2026-0148', equipment_id: 'eq_m101', title: 'M-101 主轴承检查', type: '维修工单', status: '已完成', priority: '中', assignee: '张明远', created_at: '2026-11-08T09:20:00.000Z', source_task_id: null, approval_id: null, detail_json: { note: '更换主轴承与密封，耗时 6 小时，振动恢复至 2.8 mm/s' } },
+  { id: 'wo-1', code: 'WO-2025-0148', equipment_id: 'eq_m101', title: 'M-101 主轴承检查', type: '维修工单', status: '已完成', priority: '中', assignee: '张明远', created_at: '2025-11-08T09:20:00.000Z', source_task_id: null, approval_id: null, detail_json: { note: '更换主轴承与密封，耗时 6 小时，振动恢复至 2.8 mm/s' } },
   { id: 'wo-2', code: 'WO-2026-0151', equipment_id: 'eq_k201', title: 'K-201 烧结温度异常检查', type: '检查工单', status: '已完成', priority: '中', assignee: '李文博', created_at: '2026-12-10T02:15:00.000Z', source_task_id: null, approval_id: null, detail_json: { note: '风量调节阀滞后，已校准执行机构' } },
   { id: 'wo-3', code: 'WO-2026-0155', equipment_id: 'eq_c201', title: 'C-201 排气温度高检查', type: '检查工单', status: '进行中', priority: '低', assignee: '王建国', created_at: '2026-12-26T06:40:00.000Z', source_task_id: null, approval_id: null, detail_json: { note: '清洗冷却器，观察中' } }
 ]

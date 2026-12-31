@@ -1,31 +1,35 @@
-import { rows, one, insertRow, updateRow, nowIso, uid, toJson, parseJson } from '../db.js'
+import { rows, one, insertRow, updateRow, nowIso, uid, toJson, parseJson, withSavepoint } from '../db.js'
 import { RESOURCE_DEFS, SYSTEM_UI } from './systemCatalog.js'
 import { buildSystemSeed } from './systemSeed.js'
 import { genSeries, evaluateSensorSeries } from '../domain/timeseries.js'
 
 export function ensureSystemData(db) {
-  const c = one(db, 'SELECT COUNT(*) AS c FROM mock_resources')
-  if (c && c.c > 0) return false
+  const countRow = one(db, 'SELECT COUNT(*) AS c FROM mock_resources')
+  const existingKeys = new Set()
+  if (countRow && countRow.c > 0) {
+    for (const r of rows(db, 'SELECT system_code, resource, record_key FROM mock_resources')) {
+      existingKeys.add(`${r.system_code}|${r.resource}|${r.record_key}`)
+    }
+  }
   const seed = buildSystemSeed(db)
+  const missing = seed.filter((item) => !existingKeys.has(`${item.system}|${item.resource}|${item.key}`))
+  if (!missing.length) return false
   const ts = nowIso()
-  db.exec('BEGIN')
-  try {
-    for (const item of seed) {
+  return withSavepoint(db, () => {
+    for (const item of missing) {
+      // 仅补齐缺失的预置记录，不覆盖用户/审批产生的既有变更
+      if (one(db, 'SELECT id FROM mock_resources WHERE system_code = ? AND resource = ? AND record_key = ?', item.system, item.resource, String(item.key))) continue
       insertRow(db, 'mock_resources', {
         id: uid('mr'),
         system_code: item.system,
         resource: item.resource,
-        record_key: item.key,
+        record_key: String(item.key),
         data_json: toJson(item.data),
         updated_at: ts
       })
     }
-    db.exec('COMMIT')
-  } catch (e) {
-    db.exec('ROLLBACK')
-    throw e
-  }
-  return true
+    return true
+  }, 'ensure_system')
 }
 
 export function insertMockResource(db, system, resource, key, data) {
@@ -38,6 +42,34 @@ export function insertMockResource(db, system, resource, key, data) {
   const id = uid('mr')
   insertRow(db, 'mock_resources', { id, system_code: system, resource, record_key: String(key), data_json: toJson(data), updated_at: ts })
   return id
+}
+
+
+export function nextCapaNo(db) {
+  const keys = rows(db, "SELECT record_key FROM mock_resources WHERE system_code = 'conn_qms' AND resource = 'capas'").map((r) => String(r.record_key || ''))
+  const approvals = rows(db, "SELECT preview_json FROM approvals WHERE action_type = 'write_qms_action' AND status IN ('pending','approved','executing','done')")
+  for (const a of approvals) {
+    try {
+      const fields = JSON.parse(a.preview_json || '{}')?.fields || {}
+      if (fields.capa_no) keys.push(String(fields.capa_no))
+    } catch {
+      // ignore malformed preview
+    }
+  }
+  let maxYear = 0
+  let maxSeq = 0
+  for (const k of keys) {
+    const m = k.match(/^CAPA-(\d{4})-(\d+)/)
+    if (!m) continue
+    const year = Number(m[1])
+    const seq = Number(m[2])
+    if (year > maxYear || (year === maxYear && seq > maxSeq)) {
+      maxYear = year
+      maxSeq = seq
+    }
+  }
+  const year = maxYear || new Date().getFullYear()
+  return `CAPA-${year}-${String(maxSeq + 1).padStart(3, '0')}`
 }
 
 function hydrating(row) {
@@ -215,4 +247,32 @@ export function resourcesAllowed(systemId) {
 export function systemName(db, systemId) {
   const c = findConnector(db, systemId)
   return c ? { name: c.name, code: SYSTEM_UI[c.id]?.code || c.code, color: SYSTEM_UI[c.id]?.color || '#2A80E9', protocol: c.protocol } : { name: systemId, code: systemId, color: '#8fa4c2', protocol: '' }
+}
+
+// 一次性刷新 mock_resources 中与种子同键的预置记录（保留用户/审批新增的运行期记录）
+export function refreshSystemSeed(db) {
+  const seed = buildSystemSeed(db)
+  const ts = nowIso()
+  return withSavepoint(db, () => {
+    let updated = 0
+    for (const item of seed) {
+      const existing = one(db, 'SELECT id, data_json FROM mock_resources WHERE system_code = ? AND resource = ? AND record_key = ?', item.system, item.resource, String(item.key))
+      if (existing) {
+        const oldData = parseJson(existing.data_json, {})
+        const merged = { ...(item.data || {}) }
+        if (oldData && typeof oldData === 'object') {
+          // 保留审批/运行期写入的溯源字段，避免刷新种子时清空回执与审批来源
+          if (typeof oldData.note === 'string' && oldData.note.includes('审批')) merged.note = oldData.note
+          if (oldData.receipt !== undefined) merged.receipt = oldData.receipt
+          if (oldData.source_approval !== undefined) merged.source_approval = oldData.source_approval
+        }
+        updateRow(db, 'mock_resources', existing.id, { data_json: toJson(merged), updated_at: ts })
+        updated++
+      } else {
+        insertRow(db, 'mock_resources', { id: uid('mr'), system_code: item.system, resource: item.resource, record_key: String(item.key), data_json: toJson(item.data), updated_at: ts })
+        updated++
+      }
+    }
+    return updated
+  }, 'refresh_system_seed')
 }

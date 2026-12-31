@@ -27,11 +27,12 @@ export function chatRouter(db) {
   r.post('/chat/sessions', (req, res) => {
     const actor = getActor(req, db)
     if (!actor) return res.status(401).json({ error: '请先登录（选择用户）' })
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}
     const session = createChatSession(db, {
       userId: actor.id,
-      title: req.body?.title || '新对话',
-      scenarioHint: req.body?.scenarioHint || null,
-      agentId: req.body?.agentId || null
+      title: typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 100) : '新对话',
+      scenarioHint: typeof body.scenarioHint === 'string' && body.scenarioHint.trim() ? body.scenarioHint.trim().slice(0, 60) : null,
+      agentId: typeof body.agentId === 'string' && body.agentId.trim() ? body.agentId.trim().slice(0, 64) : null
     })
     appendAudit(db, { actor: actorFromUser(actor), action: 'chat.session.create', targetType: 'chat_session', targetId: session.id, detail: { title: session.title, agentId: session.agentId || null } })
     res.status(201).json({ session })
@@ -63,14 +64,17 @@ export function chatRouter(db) {
     asyncRoute(async (req, res) => {
       const actor = getActor(req, db)
       if (!actor) return res.status(401).json({ error: '请先登录（选择用户）' })
-      const content = String(req.body?.content || '').trim()
+      const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}
+      const content = typeof body.content === 'string' ? body.content.trim() : ''
       if (!content) return res.status(400).json({ error: '消息内容不能为空' })
+      const forcedScenario = typeof body.scenarioKey === 'string' && body.scenarioKey.trim() ? body.scenarioKey.trim().slice(0, 40) : 'auto'
+      const modelCode = typeof body.modelCode === 'string' && body.modelCode.trim() ? body.modelCode.trim().slice(0, 80) : 'auto'
       const result = await handleChatMessage(db, {
         sessionId: req.params.id,
         userId: actor.id,
         content,
-        forcedScenario: req.body?.scenarioKey || 'auto',
-        modelCode: req.body?.modelCode || 'auto'
+        forcedScenario,
+        modelCode
       })
       res.status(201).json(result)
     })

@@ -5,7 +5,10 @@ export function buildShiftReport({ shifts = [], kpiRows = [], alarms = [], defec
   const day = date || (kpiRows[kpiRows.length - 1]?.date ?? shifts[0]?.date ?? new Date().toISOString().slice(0, 10))
   const kpi = kpiRows.filter((r) => r.date === day)
   const dayShifts = shifts.filter((s) => s.date === day)
-  const agg = summarizeProduction(kpi.length ? kpi : kpiRows.slice(-7))
+  const dayAlarms = alarms.filter((a) => !a.occurred_at || String(a.occurred_at).slice(0, 10) === day)
+  const dayDefects = defects.filter((d) => !d.found_at || String(d.found_at).slice(0, 10) === day)
+  const hasKpi = kpi.length > 0
+  const agg = hasKpi ? summarizeProduction(kpi) : null
 
   const anomalies = []
   dayShifts.forEach((s) => {
@@ -24,10 +27,10 @@ export function buildShiftReport({ shifts = [], kpiRows = [], alarms = [], defec
       anomalies.push({ kind: '停机', line: '全厂', shift: '-', text: `${r.date} 停机 ${round(r.downtime_min, 0)} 分钟，可用率 ${round(r.availability * 100, 1)}%`, severity: 'high' })
     }
   })
-  alarms.slice(0, 2).forEach((a) => {
+  dayAlarms.slice(0, 2).forEach((a) => {
     anomalies.push({ kind: '设备报警', line: a.equipment_id || '-', shift: '-', text: `${a.code} [${a.level}] ${a.message}`, severity: a.level === '高' ? 'high' : 'medium' })
   })
-  defects.slice(0, 2).forEach((d) => {
+  dayDefects.slice(0, 2).forEach((d) => {
     anomalies.push({ kind: '质量', line: d.station, shift: '-', text: `${d.batch_no} ${d.defect_type} ${d.qty} 件（${d.severity}）`, severity: d.severity === '高' ? 'high' : 'medium' })
   })
 
@@ -47,7 +50,9 @@ export function buildShiftReport({ shifts = [], kpiRows = [], alarms = [], defec
 
   const summary = [
     `【班前会摘要 · ${day}】`,
-    `昨日关键指标：OEE ${round((agg.avgOee || 0) * 100, 1)}%，一次通过率 ${round((agg.avgFpy || 0) * 100, 1)}%，不良率 ${round((agg.avgDefectRate || 0) * 100, 2)}%，停机 ${agg.totalDownMinutes} 分钟，产量 ${agg.totalOutput} 件。`,
+    hasKpi
+      ? `当日关键指标（${day}）：OEE ${round((agg.avgOee || 0) * 100, 1)}%，一次通过率 ${round((agg.avgFpy || 0) * 100, 1)}%，不良率 ${round((agg.avgDefectRate || 0) * 100, 2)}%，停机 ${agg.totalDownMinutes} 分钟，产量 ${agg.totalOutput} 件。`
+      : `当日（${day}）无 KPI 日表数据，未使用其他日期数据替代；请核对数据采集范围。`,
     `识别异常 ${anomalies.length} 项：${anomalies.slice(0, 3).map((a) => `${a.kind} - ${a.text}`).join('；') || '无'}`,
     `交接重点：${handover.todo.slice(0, 2).join('；')}`
   ].join('\n')
@@ -55,7 +60,7 @@ export function buildShiftReport({ shifts = [], kpiRows = [], alarms = [], defec
   return {
     date: day,
     kpiSummary: agg,
-    kpiRows: kpi.length ? kpi : kpiRows.slice(-7),
+    kpiRows: kpi,
     shifts: dayShifts,
     anomalies,
     handover,

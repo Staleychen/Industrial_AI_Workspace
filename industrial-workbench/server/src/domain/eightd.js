@@ -19,7 +19,14 @@ export function analyzeQuality({
     const min = Number(s?.min ?? NaN)
     const max = Number(s?.max ?? NaN)
     const outOfRange = (Number.isFinite(min) && a < min) || (Number.isFinite(max) && a > max)
-    const deviation = Number.isFinite(target) && target !== 0 ? (a - target) / target : 0
+    let deviation = 0
+    if (Number.isFinite(target) && target !== 0) {
+      deviation = (a - target) / target
+    } else if (outOfRange && Number.isFinite(max) && max > 0) {
+      deviation = (a - max) / max
+    } else if (outOfRange && Number.isFinite(min) && min !== 0) {
+      deviation = (a - min) / Math.abs(min)
+    }
     return {
       param: k,
       actual: a,
@@ -60,7 +67,13 @@ export function analyzeQuality({
     evidence.push({ kind: 'complaint', text: `客诉 ${complaint.code}：${complaint.customer} 反馈「${complaint.symptom}」，涉及批次 ${complaint.batch_no}` })
   }
   if (similarCount) {
-    evidence.push({ kind: 'history', text: `检索到 ${similarCount} 条同类历史缺陷记录，其中近 30 天 ${similarDefects.filter((d) => d.code !== defect?.code).length} 条` })
+    const refMs = defect?.found_at ? new Date(String(defect.found_at).replace(' ', 'T')).getTime() : Date.now()
+    const recentCount = similarDefects.filter((d) => {
+      if (d.code === defect?.code || !d.found_at) return false
+      const t = new Date(String(d.found_at).replace(' ', 'T')).getTime()
+      return Number.isFinite(t) && t <= refMs && refMs - t <= 30 * 24 * 3600 * 1000
+    }).length
+    evidence.push({ kind: 'history', text: `检索到 ${similarCount} 条同类历史缺陷记录，其中近 30 天 ${recentCount} 条` })
   }
   if (spc?.anomalies?.length) {
     evidence.push({ kind: 'spc', text: `SPC 判异：${spc.anomalies.slice(0, 2).map((a) => a.ruleText).join('；')}` })

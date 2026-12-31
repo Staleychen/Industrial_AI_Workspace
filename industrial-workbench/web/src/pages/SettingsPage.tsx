@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Alert, Button, Input, Select, Table, Tag } from 'antd'
 import { message } from '../utils/feedback'
-import { ReloadOutlined } from '@ant-design/icons'
+import { ArrowRightOutlined, ReloadOutlined } from '@ant-design/icons'
 import { api } from '../api/client'
-import { useAppDispatch, useAppSelector, setBootstrap } from '../store'
+import { useAppDispatch, useAppSelector, bumpRefresh } from '../store'
 import { PageHeader, KeyValue } from '../components/common'
 
 export default function SettingsPage() {
+  const navigate = useNavigate()
   const dispatch = useAppDispatch()
   const user = useAppSelector((s) => s.session.user)
   const bootstrap = useAppSelector((s) => s.session.bootstrap)
@@ -16,9 +18,8 @@ export default function SettingsPage() {
 
   const load = async () => {
     try {
-      const [s, b] = await Promise.all([api.get('/settings'), api.get('/bootstrap')])
+      const s = await api.get('/settings')
       setSettings(s.settings || [])
-      dispatch(setBootstrap(b))
       const d: Record<string, string> = {}
       ;(s.settings || []).forEach((x: any) => (d[x.key] = x.value))
       setDrafts(d)
@@ -35,9 +36,11 @@ export default function SettingsPage() {
   const save = async (key: string) => {
     setSaving(key)
     try {
-      await api.patch(`/settings/${key}`, { value: drafts[key] })
+      const value = drafts[key]
+      await api.patch(`/settings/${key}`, { value })
       message.success('配置已保存')
-      await load()
+      setSettings((prev) => prev.map((x) => (x.key === key ? { ...x, value } : x)))
+      setDrafts((prev) => ({ ...prev, [key]: value }))
     } catch (e: any) {
       message.error(e.message || '保存失败')
     } finally {
@@ -47,15 +50,16 @@ export default function SettingsPage() {
 
   const tenant = bootstrap?.tenant || {}
   const sites: any[] = bootstrap?.sites || []
-  const users: any[] = bootstrap?.users || []
+  const roles: any[] = bootstrap?.roles || []
+  const activeUsers = (bootstrap?.users || []).length
 
   return (
     <div className="page-wrap">
       <PageHeader
         title="设置"
-        description="租户与部署模式、工厂/产线、用户与角色、平台参数。模型接入可通过环境变量 LLM_BASE_URL / LLM_API_KEY / LLM_MODEL 配置 OpenAI 兼容网关；未配置时使用本地确定性引擎。"
+        description="租户与部署模式、工厂/产线、角色概览与平台参数。账号新增/角色调整/重置密码统一在「账号管理」，权限矩阵在「治理与审计」，模型与连接配置在「连接与模型」。"
         extra={
-          <Button icon={<ReloadOutlined />} onClick={load}>
+          <Button icon={<ReloadOutlined />} onClick={() => { load(); dispatch(bumpRefresh()) }}>
             刷新
           </Button>
         }
@@ -145,20 +149,33 @@ export default function SettingsPage() {
             ]}
           />
         </div>
-        <div className="wb-card">
-          <div className="wb-card-title">用户与角色（七类核心用户 + 超级管理员）</div>
-          <Table
-            size="small"
-            pagination={false}
-            rowKey="id"
-            dataSource={users}
-            columns={[
-              { title: '姓名', dataIndex: 'name', width: 76 },
-              { title: '岗位角色', dataIndex: 'roleName', width: 160, render: (v: string) => <Tag color="blue" style={{ marginInlineEnd: 0 }}>{v}</Tag> },
-              { title: '部门 / 职务', render: (_: any, u: any) => `${u.dept} · ${u.title}` },
-              { title: '描述', dataIndex: 'description', render: (v: string) => <span className="wb-muted" style={{ fontSize: 12.5 }}>{v}</span> }
-            ]}
-          />
+        <div className="wb-card" data-testid="settings-role-overview">
+          <div className="wb-card-title">
+            <span>用户与角色（七类核心用户 + 超级管理员）</span>
+            <span className="wb-subtle">角色概览 · 账号管理唯一入口</span>
+          </div>
+          <div className="wb-muted" style={{ fontSize: 12.5, marginBottom: 10 }}>
+            当前启用账号 {activeUsers} 个（含超级管理员与七类核心用户）；账号的新增、编辑、角色调整、重置密码、启用/停用与登录会话撤销统一在「账号管理」完成，本页不再重复展示用户明细。
+          </div>
+          <div className="wb-flex" style={{ flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+            {roles.map((r: any) => (
+              <Tag key={r.key} color={r.key === 'admin' ? 'red' : 'blue'} style={{ marginInlineEnd: 0 }}>
+                {r.name}{r.key === 'admin' ? '（* 全部权限）' : ''}
+              </Tag>
+            ))}
+          </div>
+          <div className="wb-flex" style={{ gap: 8, flexWrap: 'wrap' }}>
+            {user?.role === 'admin' ? (
+              <Button type="primary" size="small" icon={<ArrowRightOutlined />} onClick={() => navigate('/accounts')}>
+                前往账号管理
+              </Button>
+            ) : (
+              <span className="wb-subtle">账号与角色由超级管理员在「账号管理」维护。</span>
+            )}
+            <Button size="small" onClick={() => navigate('/governance')}>
+              查看权限矩阵
+            </Button>
+          </div>
         </div>
       </div>
 

@@ -142,7 +142,8 @@ test('综合调度：6 个场景跨系统工具调用、模型路由计费、报
   // 审批 → 写入模拟系统 → 回执
   const equip = one(db, 'SELECT * FROM users WHERE id = ?', 'u_equip')
   const quality = one(db, 'SELECT * FROM users WHERE id = ?', 'u_quality')
-  const approvedEq = decideApproval(db, { id: eqRun.approvalId, decision: 'approve', actor: equip, note: '同意检修' })
+  const manager = one(db, 'SELECT * FROM users WHERE id = ?', 'u_manager')
+  const approvedEq = decideApproval(db, { id: eqRun.approvalId, decision: 'approve', actor: manager, note: '同意检修' })
   assert.equal(approvedEq.approval.status, 'done')
   assert.equal(approvedEq.approval.receipt.system, 'CMMS')
   assert.ok(approvedEq.approval.receipt.externalId.startsWith('WO-2026-'))

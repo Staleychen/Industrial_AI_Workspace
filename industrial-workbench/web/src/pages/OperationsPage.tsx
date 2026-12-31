@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Progress, Table, Tag } from 'antd'
-import { ReloadOutlined } from '@ant-design/icons'
+import { ArrowRightOutlined, ReloadOutlined } from '@ant-design/icons'
 import { Button } from 'antd'
 import { useLoader } from '../api/hooks'
 import { PageHeader, Loading, ErrorBox, StatCard, fmtPct, formatDate } from '../components/common'
@@ -18,6 +19,7 @@ const SCENARIO_LABEL: Record<string, string> = {
 }
 
 export default function OperationsPage() {
+  const navigate = useNavigate()
   const { data, loading, error, reload } = useLoader('/operations/overview')
 
   const trendOption = useMemo(() => {
@@ -27,7 +29,7 @@ export default function OperationsPage() {
       tooltip: { trigger: 'axis' },
       xAxis: { type: 'category', data: trend.map((r: any) => String(r.date).slice(5)), axisLabel: { fontSize: 11 } },
       yAxis: [
-        { type: 'value', name: '比率', min: 0.6, max: 1, axisLabel: { formatter: (v: number) => `${Math.round(v * 100)}%`, fontSize: 11 } },
+        { type: 'value', name: '比率', min: (v: any) => Math.max(0, Math.min(0.9, Math.floor(v.min * 10) / 10)), max: 1, axisLabel: { formatter: (v: number) => `${Math.round(v * 100)}%`, fontSize: 11 } },
         { type: 'value', name: '停机(min)', axisLabel: { fontSize: 11 }, splitLine: { show: false } }
       ],
       series: [
@@ -179,39 +181,31 @@ export default function OperationsPage() {
             ]}
           />
         </div>
-        <div className="wb-card">
-          <div className="wb-card-title">场景包与阶段门</div>
-          {(data.packages || []).map((p: any) => (
-            <div key={p.name} style={{ padding: '6px 0', borderBottom: '1px dashed var(--border)', fontSize: 12.5 }} className="wb-flex-between">
-              <span>
-                <strong>{p.name}</strong> <span className="wb-subtle">{p.version}</span>
-              </span>
-              <span className="wb-flex">
-                <Tag color="blue" style={{ marginInlineEnd: 0 }}>复用 {p.reusePct}%</Tag>
-                <Tag style={{ marginInlineEnd: 0 }}>{p.replicationWeeks} 周复制</Tag>
-                <Tag color={p.status === '已发布' ? 'green' : 'orange'} style={{ marginInlineEnd: 0 }}>{p.status}</Tag>
-              </span>
-            </div>
-          ))}
-          <div style={{ marginTop: 10 }}>
-            {(data.gates || []).map((g: any) => {
-              const done = (g.checklist || []).filter((c: any) => c.passed).length
-              const total = (g.checklist || []).length
-              return (
-                <div key={g.id} style={{ marginBottom: 8 }}>
-                  <div className="wb-flex-between" style={{ fontSize: 12.5 }}>
-                    <span>
-                      <strong>{g.milestone}</strong> {g.title}
-                    </span>
-                    <span className="wb-subtle">
-                      {done}/{total}
-                    </span>
-                  </div>
-                  <Progress percent={total ? Math.round((done / total) * 100) : 0} size="small" strokeColor={done === total ? '#3CAD87' : '#2A80E9'} />
-                </div>
-              )
-            })}
+        <div className="wb-card" data-testid="operations-scenarios-summary">
+          <div className="wb-card-title">
+            <span>场景包与阶段门</span>
+            <span className="wb-subtle">唯一维护入口：场景工厂</span>
           </div>
+          {(() => {
+            const packages = data.packages || []
+            const gates = data.gates || []
+            const doneChecks = gates.reduce((s: number, g: any) => s + (g.checklist || []).filter((c: any) => c.passed).length, 0)
+            const totalChecks = gates.reduce((s: number, g: any) => s + (g.checklist || []).length, 0)
+            const avgReuse = packages.length ? Math.round(packages.reduce((s: number, p: any) => s + Number(p.reusePct || 0), 0) / packages.length) : 0
+            return (
+              <>
+                <div className="wb-muted" style={{ fontSize: 12.8, lineHeight: 1.9 }}>
+                  已沉淀场景包 <strong>{packages.length}</strong> 个，平均复用率 <strong>{avgReuse}%</strong>；
+                  阶段门检查项已完成 <strong>{doneChecks}/{totalChecks}</strong>。详细清单、复用资产与可编辑检查表已统一归口到「场景工厂」，运营看板不再重复展示明细。
+                </div>
+                <div style={{ marginTop: 10 }}>
+                  <Button type="primary" icon={<ArrowRightOutlined />} onClick={() => navigate('/scenarios')}>
+                    前往场景工厂维护
+                  </Button>
+                </div>
+              </>
+            )
+          })()}
         </div>
       </div>
     </div>

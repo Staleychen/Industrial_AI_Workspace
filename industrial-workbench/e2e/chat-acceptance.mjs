@@ -7,7 +7,15 @@ import { fileURLToPath } from 'node:url'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const BASE = process.env.E2E_BASE || 'http://127.0.0.1:8787'
 const API = process.env.E2E_API || 'http://127.0.0.1:8787'
-const CHROME = process.env.CHROME_PATH || '/home/user/.cache/ms-playwright/chromium-1148/chrome-linux/chrome'
+const CHROME = process.env.CHROME_PATH || [
+  '/home/user/.cache/ms-playwright/chromium-1148/chrome-linux/chrome',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+  '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome-stable',
+  '/usr/bin/microsoft-edge'
+].find((p) => fs.existsSync(p)) || (() => { try { return chromium.executablePath() } catch { return '' } })()
+const E2E_PASSWORD = process.env.E2E_PASSWORD || 'Workbench@2026!'
 const SHOTS_DIR = path.join(__dirname, 'screenshots')
 fs.mkdirSync(SHOTS_DIR, { recursive: true })
 
@@ -70,17 +78,48 @@ async function settle(timeout = 20000) {
 }
 
 async function openAs(userId, hash) {
-  await page.goto(`${BASE}/?user=${userId}#${hash}`, { waitUntil: 'domcontentloaded' })
-  await page.evaluate((uid) => localStorage.setItem('wb_user_id', uid), userId)
+  await page.goto(`${BASE.replace(/\/$/, '')}/`, { waitUntil: 'domcontentloaded' })
+  const login = await page.evaluate(async ({ uid, pw }) => {
+    const r = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ userId: uid, password: pw })
+    })
+    return { ok: r.ok, status: r.status, text: await r.text() }
+  }, { uid: userId, pw: E2E_PASSWORD })
+  if (!login.ok) throw new Error(`浏览器登录失败（${userId}）：HTTP ${login.status} ${login.text}`)
+  await page.goto(`${BASE.replace(/\/$/, '')}/#${hash}`, { waitUntil: 'domcontentloaded' })
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.waitForSelector('header.wb-topbar', { timeout: 15000 })
   await page.waitForTimeout(350)
 }
 
+const apiTokenCache = new Map()
+async function apiLogin(userId) {
+  if (apiTokenCache.has(userId)) return apiTokenCache.get(userId)
+  const res = await fetch(`${API}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ userId, password: E2E_PASSWORD })
+  })
+  let data = null
+  try { data = await res.json() } catch { data = null }
+  if (!res.ok) {
+    const err = new Error(`E2E API 登录失败（${userId}）：HTTP ${res.status} ${data?.error || ''}`)
+    err.status = res.status
+    err.data = data
+    throw err
+  }
+  apiTokenCache.set(userId, data.token)
+  return data.token
+}
+
 async function apiFetch(pathname, { method = 'GET', userId = 'u_itot', body } = {}) {
+  const token = await apiLogin(userId)
   const res = await fetch(`${API}/api${pathname}`, {
     method,
-    headers: { 'Content-Type': 'application/json', ...(userId ? { 'X-User-Id': userId } : {}) },
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined
   })
   let data = null
@@ -92,6 +131,10 @@ async function apiFetch(pathname, { method = 'GET', userId = 'u_itot', body } = 
   return { status: res.status, data }
 }
 
+if (process.env.E2E_ALLOW_RESET !== 'true') {
+  console.error('安全保护：端到端脚本会重置目标数据库。请使用隔离测试实例（临时 WB_DB）并设置 E2E_ALLOW_RESET=true；推荐执行 npm run test:e2e:isolated。')
+  process.exit(2)
+}
 const reset = await apiFetch('/dev/reset', { method: 'POST', userId: 'u_itot' })
 assert(reset.status === 200 && reset.data?.ok, '演示数据重置失败')
 
@@ -217,10 +260,10 @@ await step('新对话：查询意图（我的待办审批）与帮助意图（�
   const ta = page.locator('.chat-composer textarea')
   await ta.fill('我的待办审批有哪些？')
   await ta.press('Enter')
-  await waitBody('当前待审批', 20000)
+  await waitBody('当前没有由你审批的待办事项', 20000)
   await settle()
   const approvalsText = await page.locator('.chat-answer').last().innerText()
-  assert(approvalsText.includes('AP-20261227-001'), '待办查询未列出现有待审批单')
+  assert(approvalsText.includes('职责分离'), '待办查询未说明职责分离（申请人不能审批本人申请）')
   assert(approvalsText.includes('审批中心'), '待办查询缺少引导')
   await shot('45-chat-query-approvals')
 

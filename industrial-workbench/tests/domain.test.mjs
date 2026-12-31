@@ -164,7 +164,8 @@ test('能耗与齐套引擎：异常识别与缺口计算', () => {
   const items = rows(db, 'SELECT * FROM material_kits').map((m) => ({ ...m, kits_json: parseJson(m.kits_json, []) }))
   const kit = analyzeKitting({ items })
   assert.equal(kit.metrics.total, 5)
-  assert.equal(kit.metrics.shortage, 3)
+  assert.equal(kit.metrics.shortage, 5)
+  assert.equal(kit.metrics.highRisk, 2)
   assert.ok(kit.followUps.length >= 3)
   assert.ok(kit.risky.some((r) => r.risk === '高'))
 })
@@ -197,17 +198,20 @@ test('任务执行闭环：任务单创建 → 执行 → 待审批 → 审批�
   assert.ok(result.message.steps.length >= 4)
   assert.ok(result.cost.total > 0)
 
-  // 审批权限与回执
+  // 审批权限、职责分离与回执
   const qualityUser = rows(db, 'SELECT * FROM users WHERE id = ?', 'u_quality')[0]
-  assert.throws(() => decideApproval(db, { id: result.approval.id, decision: 'approve', actor: { id: qualityUser.id, name: qualityUser.name, role: 'quality' } }), /无权/)
-  const decided = decideApproval(db, { id: result.approval.id, decision: 'approve', actor: { id: actor.id, name: actor.name, role: 'equipment' }, note: '同意' })
+  const manager = rows(db, 'SELECT * FROM users WHERE id = ?', 'u_manager')[0]
+  assert.throws(() => decideApproval(db, { id: result.approval.id, decision: 'approve', actor: qualityUser }), /审批权限|无权/)
+  // 申请人不能自审批
+  assert.throws(() => decideApproval(db, { id: result.approval.id, decision: 'approve', actor }), /申请人不能审批/)
+  const decided = decideApproval(db, { id: result.approval.id, decision: 'approve', actor: manager, note: '同意' })
   assert.equal(decided.approval.status, 'done')
   assert.ok(decided.approval.receipt.receiptNo.startsWith('CMMS-ACK-'))
   assert.ok(decided.workOrderId)
   const detail = getTaskDetail(db, task.id)
   assert.equal(detail.task.status, 'completed')
   // 幂等：重复审批不报错、不重复创建工单
-  const again = decideApproval(db, { id: result.approval.id, decision: 'approve', actor: { id: actor.id, name: actor.name, role: 'equipment' } })
+  const again = decideApproval(db, { id: result.approval.id, decision: 'approve', actor: manager })
   assert.equal(again.idempotent, true)
   assert.equal(rows(db, 'SELECT * FROM work_orders WHERE approval_id = ?', result.approval.id).length, 1)
 })

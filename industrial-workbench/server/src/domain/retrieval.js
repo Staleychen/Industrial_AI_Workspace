@@ -39,9 +39,10 @@ export function searchTerms(terms, query, options = {}) {
   for (const term of terms) {
     if (appliesTo && term.applies_to_json) {
       const applies = Array.isArray(term.applies_to_json) ? term.applies_to_json : []
-      const scope = term.scope_json || applies
-      if (scope.length && !scope.some((s) => String(appliesTo).includes(String(s)) || String(s) === 'all')) {
-        // 不强制过滤，但降低权重
+      if (applies.length) {
+        const ctx = String(appliesTo)
+        const matchedScope = applies.some((s) => ['all', '全厂', '通用'].includes(String(s)) || ctx.includes(String(s)))
+        if (!matchedScope) continue
       }
     }
     const { score: kwScore, matched } = keywordOverlap(query, term.keywords_json || [])

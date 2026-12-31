@@ -40,3 +40,6 @@ coverage/
 *.log
 .DS_Store
 Thumbs.db
+# 审计链侧锚点文件 / 端到端测试报告（运行期产物）
+*.audit-anchor
+e2e/*-report.json

@@ -7,7 +7,15 @@ import { fileURLToPath } from 'node:url'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const BASE = process.env.E2E_BASE || 'http://127.0.0.1:8787'
 const API = process.env.E2E_API || 'http://127.0.0.1:8787'
-const CHROME = process.env.CHROME_PATH || '/home/user/.cache/ms-playwright/chromium-1148/chrome-linux/chrome'
+const CHROME = process.env.CHROME_PATH || [
+  '/home/user/.cache/ms-playwright/chromium-1148/chrome-linux/chrome',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+  '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome-stable',
+  '/usr/bin/microsoft-edge'
+].find((p) => fs.existsSync(p)) || (() => { try { return chromium.executablePath() } catch { return '' } })()
+const E2E_PASSWORD = process.env.E2E_PASSWORD || 'Workbench@2026!'
 const SHOTS_DIR = path.join(__dirname, 'screenshots')
 fs.mkdirSync(SHOTS_DIR, { recursive: true })
 
@@ -72,17 +80,48 @@ async function waitBody(text, timeout = 20000) {
 }
 
 async function openAs(userId, hash) {
-  await page.goto(`${BASE}/?user=${userId}#${hash}`, { waitUntil: 'domcontentloaded' })
-  await page.evaluate((uid) => localStorage.setItem('wb_user_id', uid), userId)
+  await page.goto(`${BASE.replace(/\/$/, '')}/`, { waitUntil: 'domcontentloaded' })
+  const login = await page.evaluate(async ({ uid, pw }) => {
+    const r = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ userId: uid, password: pw })
+    })
+    return { ok: r.ok, status: r.status, text: await r.text() }
+  }, { uid: userId, pw: E2E_PASSWORD })
+  if (!login.ok) throw new Error(`浏览器登录失败（${userId}）：HTTP ${login.status} ${login.text}`)
+  await page.goto(`${BASE.replace(/\/$/, '')}/#${hash}`, { waitUntil: 'domcontentloaded' })
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.waitForSelector('header.wb-topbar', { timeout: 15000 })
   await page.waitForTimeout(350)
 }
 
+const apiTokenCache = new Map()
+async function apiLogin(userId) {
+  if (apiTokenCache.has(userId)) return apiTokenCache.get(userId)
+  const res = await fetch(`${API}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ userId, password: E2E_PASSWORD })
+  })
+  let data = null
+  try { data = await res.json() } catch { data = null }
+  if (!res.ok) {
+    const err = new Error(`E2E API 登录失败（${userId}）：HTTP ${res.status} ${data?.error || ''}`)
+    err.status = res.status
+    err.data = data
+    throw err
+  }
+  apiTokenCache.set(userId, data.token)
+  return data.token
+}
+
 async function apiFetch(pathname, { method = 'GET', userId = 'u_itot', body } = {}) {
+  const token = await apiLogin(userId)
   const res = await fetch(`${API}/api${pathname}`, {
     method,
-    headers: { 'Content-Type': 'application/json', ...(userId ? { 'X-User-Id': userId } : {}) },
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined
   })
   let data = null
@@ -94,25 +133,31 @@ async function apiFetch(pathname, { method = 'GET', userId = 'u_itot', body } = 
   return { status: res.status, data }
 }
 
+if (process.env.E2E_ALLOW_RESET !== 'true') {
+  console.error('安全保护：端到端脚本会重置目标数据库。请使用隔离测试实例（临时 WB_DB）并设置 E2E_ALLOW_RESET=true；推荐执行 npm run test:e2e:isolated。')
+  process.exit(2)
+}
 const reset = await apiFetch('/dev/reset', { method: 'POST', userId: 'u_itot' })
 assert(reset.status === 200, `重置失败：${reset.status}`)
 
 console.log('▶ 企业系统集群与综合调度验收')
 
-await step('连接与模型中心：企业系统 / 综合调度页签与连接器入口', async () => {
+await step('连接与模型中心：连接器 / 综合调度 / 模型网关页签与去重后的企业系统入口', async () => {
   await openAs('u_equip', '/connections')
   await waitText('连接与模型中心')
   await page.getByRole('tab', { name: /连接器（11）/ }).waitFor({ state: 'visible' })
-  await page.getByRole('tab', { name: /企业系统（11）/ }).waitFor({ state: 'visible' })
   await page.getByRole('tab', { name: '综合调度' }).waitFor({ state: 'visible' })
   await page.getByRole('tab', { name: /模型网关（7）/ }).waitFor({ state: 'visible' })
+  assert((await page.getByRole('tab', { name: /企业系统/ }).count()) === 0, '企业系统视图不应在连接与模型中重复出现')
+  await page.getByRole('button', { name: /前往企业系统（11）/ }).waitFor({ state: 'visible' })
   const enterButtons = page.getByRole('button', { name: /进入系统/ })
   assert((await enterButtons.count()) === 11, `连接器卡片“进入系统”按钮数量应为 11，实际 ${await enterButtons.count()}`)
   await shot('sys-01-connections')
 })
 
 await step('企业系统集群：11 套系统实例与资源统计展示', async () => {
-  await page.getByRole('tab', { name: /企业系统（11）/ }).click()
+  await page.getByRole('button', { name: /前往企业系统（11）/ }).click()
+  await page.waitForFunction(() => location.hash === '#/systems', null, { timeout: 10000 })
   await page.waitForFunction(() => document.querySelectorAll('.sys-card').length === 11, null, { timeout: 15000 })
   await waitText('MES 制造执行系统')
   await waitText('ERP 企业资源计划')
@@ -125,13 +170,12 @@ await step('企业系统集群：11 套系统实例与资源统计展示', async
 })
 
 await step('MES 系统工作台：资源切换、搜索、详情抽屉与健康检查', async () => {
-  await page.getByRole('tab', { name: /连接器（11）/ }).click()
-  await page.getByRole('tab', { name: /连接器（11）/ }).waitFor({ state: 'visible' })
-  await page.waitForFunction(() => document.querySelectorAll('.ant-tabs-tabpane-active .wb-card').length >= 11, null, { timeout: 10000 })
-  const mesCard = page.locator('.wb-card').filter({ hasText: 'MES 制造执行系统' }).first()
-  await mesCard.getByRole('button', { name: /进入系统/ }).click()
+  // 企业系统视图唯一入口在 /systems（连接与模型不再重复企业系统页签）
+  const mesCard = page.locator('.sys-card').filter({ hasText: 'MES 制造执行系统' }).first()
+  await mesCard.click()
   await page.waitForFunction(() => location.hash.startsWith('#/systems/conn_mes'), null, { timeout: 10000 })
   await waitText('MES 制造执行系统')
+  await page.getByRole('button', { name: '数据资源浏览' }).click()
   await waitText('系统资源')
   assert((await page.locator('.sys-resource-card').count()) === 6, 'MES 应有 6 类资源')
   await waitText('MO-20261228-PM01')
@@ -163,6 +207,7 @@ await step('企业系统导航与 ERP / SCADA / TSDB 浏览（含时序图）', 
   await erpCard.click()
   await page.waitForFunction(() => location.hash.startsWith('#/systems/conn_erp'), null, { timeout: 10000 })
   await waitText('ERP 企业资源计划')
+  await page.getByRole('button', { name: '数据资源浏览' }).click()
   await page.locator('.sys-resource-card').filter({ hasText: '库存' }).first().click()
   await waitText('RM-0003')
   await waitText('低于安全库存')
@@ -172,6 +217,7 @@ await step('企业系统导航与 ERP / SCADA / TSDB 浏览（含时序图）', 
 
   await page.goto(`${BASE}/#/systems/conn_scada`, { waitUntil: 'domcontentloaded' })
   await waitText('SCADA 监控组态')
+  await page.getByRole('button', { name: '数据资源浏览' }).click()
   await page.waitForFunction(() => document.querySelectorAll('canvas').length > 0, null, { timeout: 15000 })
   await waitText('M101-VIB-X')
   await waitText('报警')
@@ -181,6 +227,7 @@ await step('企业系统导航与 ERP / SCADA / TSDB 浏览（含时序图）', 
 
   await page.goto(`${BASE}/#/systems/conn_tsdb`, { waitUntil: 'domcontentloaded' })
   await waitText('时序数据库（TDengine）')
+  await page.getByRole('button', { name: '数据资源浏览' }).click()
   await page.locator('.sys-resource-card').filter({ hasText: '24h 统计' }).first().click()
   await waitText('m101_vib_x')
   await page.waitForFunction(() => document.querySelectorAll('canvas').length > 0, null, { timeout: 15000 })
@@ -192,12 +239,14 @@ await step('企业系统导航与 ERP / SCADA / TSDB 浏览（含时序图）', 
 await step('CMMS 受控写：草案 → 审批 → 回执写入系统资源', async () => {
   await openAs('u_equip', '/systems/conn_cmms')
   await waitText('CMMS / EAM 设备管理')
+  await page.getByRole('button', { name: '数据资源浏览' }).click()
   await page.getByRole('button', { name: /新建维修工单草案/ }).click()
   await waitText('受控写操作不会直接写入生产系统')
   await page.locator('.ant-modal').getByRole('button', { name: '提交审批' }).click()
   await waitText('已生成受控写审批单')
   await shot('sys-06-cmms-draft')
-  await page.locator('.wb-card').filter({ hasText: '已生成受控写审批单' }).getByRole('button', { name: '前往审批中心' }).click()
+  // 职责分离：申请人 u_equip 不能自审批，切换具备审批权限的厂长账号执行
+  await openAs('u_manager', '/approvals')
   await waitText('审批中心')
   const card = page.locator('.wb-card').filter({ hasText: '工单草案下发 CMMS' }).first()
   await card.waitFor({ state: 'visible', timeout: 10000 })
@@ -214,6 +263,7 @@ await step('CMMS 受控写：草案 → 审批 → 回执写入系统资源', as
   assert(newWo.status === '待派工' && newWo.equipment_code === 'M-101', '新工单状态或设备不正确')
 
   await openAs('u_equip', '/systems/conn_cmms')
+  await page.getByRole('button', { name: '数据资源浏览' }).click()
   await page.locator('.sys-resource-card').filter({ hasText: '维修工单' }).first().click()
   await waitText('主轴承检查与润滑处置')
   await waitText('待派工')
@@ -254,8 +304,8 @@ await step('综合调度（M-101）：跨 8 系统工具调用、报告预览与
   await page.locator('.ant-modal-close').filter({ visible: true }).first().click()
   await page.waitForFunction(() => !document.querySelector('.ant-modal-wrap:not([style*="display: none"]) .ant-modal'), null, { timeout: 5000 })
 
-  // 调度审批下发给 CMMS
-  await page.locator('.wb-card').filter({ hasText: '受控写审批' }).getByRole('button', { name: '前往审批中心' }).click()
+  // 调度审批下发给 CMMS（申请人 u_equip 不能自审批，由厂长复核）
+  await openAs('u_manager', '/approvals')
   await waitText('审批中心')
   const card = page.locator('.wb-card').filter({ hasText: 'M-101 主轴承检查与润滑处置工单下发 CMMS（综合调度）' }).first()
   await card.waitFor({ state: 'visible', timeout: 10000 })
@@ -309,6 +359,7 @@ await step('综合调度（质量追溯 + 指定模型）：CAPA 审批写入 QM
   assert(capa.status === 200 && capa.data.total === 1, 'QMS 资源未写入 CAPA-2026-021')
   assert(capa.data.rows[0].status === '执行中' && capa.data.rows[0].owner === '李文博', 'CAPA 字段不符合预期')
   await openAs('u_quality', '/systems/conn_qms')
+  await page.getByRole('button', { name: '数据资源浏览' }).click()
   await page.locator('.sys-resource-card').filter({ hasText: 'CAPA 纠正措施' }).first().click()
   await waitText('CAPA-2026-021')
   await shot('sys-12-qms-capas')

@@ -5,6 +5,7 @@ import { routeModel, recordModelUsage, estimateTokens, tryLlmEnhance } from './m
 import { calcTaskCost, round } from '../domain/kpi.js'
 import { appendAudit } from './audit.js'
 import { hydrateArtifact, hydrateApproval } from './serialize.js'
+import { nextCapaNo } from './systemHub.js'
 
 const R = (db, sys, res) => getResourceRows(db, sys, res)
 const pickFields = (list, keys) =>
@@ -57,7 +58,7 @@ function buildEquipmentScenario({ db, step }) {
       `${plans.length} 项维保计划：${overduePlans.map((p) => p.plan_no).join('、')} 已逾期或即将到期`,
       `主轴承检查与油液取样计划均已逾期，本次检修可一并关闭`),
     step('conn_cmms', '查询 CMMS 备件库存', "spare_parts WHERE part_code IN ('SP-0101','SP-0103','SP-0104')", pickFields(parts, ['part_code', 'name', 'stock_qty', 'safety_stock', 'unit', 'location', 'status']),
-      `主轴承 23244CC/W33 库存 ${bearingPart?.stock_qty} 套（安全库存 ${bearingPart?.safety_stock}），锂基润滑脂 48 kg（偏低），骨架油封 24 件`,
+      `主轴承 23244CC/W33 库存 ${bearingPart?.stock_qty} 套（安全库存 ${bearingPart?.safety_stock}），锂基润滑脂 48 kg（偏低），骨架油封 54 件`,
       `主轴承库存可满足本次检修，位于 ${bearingPart?.location}，无需紧急采购`),
     step('conn_erp', '核对 ERP 库存与采购在途', "inventory + purchase_orders WHERE material_code = 'SP-0101'", pickFields(inv, ['material_code', 'material_name', 'warehouse', 'qty', 'available_qty', 'safety_stock', 'status']),
       `ERP 主轴承可用 ${bearingInv?.available_qty} 套；煤粉成品库存 ${coalStock} t（可支撑约 ${round(coalStock / 2600 * 24, 1)} 小时）`,
@@ -124,6 +125,7 @@ function buildEquipmentScenario({ db, step }) {
 }
 
 function buildQualityScenario({ db, step }) {
+  const nextCapa = nextCapaNo(db)
   const defects = R(db, 'conn_qms', 'defects').filter((d) => d.defect_type === '烧结裂纹')
   const target = defects.find((d) => d.batch_no === 'B20261218') || defects[0]
   const inspections = R(db, 'conn_qms', 'inspection_orders').filter((i) => i.batch_no === 'B20261218')
@@ -177,7 +179,7 @@ function buildQualityScenario({ db, step }) {
   const recommendations = [
     '立即冻结批次 B20261218 剩余库存（86 件）并通知华东重工装备，质量经理评估已发 12 件的召回范围',
     '锁定烧结温度 1130~1165℃ 与冷却速率 20~30℃/min 控制窗口，纳入 SPC 在线监控并设置偏离报警',
-    '在 QMS 新增 CAPA 纠正措施（综合调度建议 CAPA-2026-021），经质量经理审批后写入 QMS',
+    `在 QMS 新增 CAPA 纠正措施（综合调度建议 ${nextCapa}），经质量经理审批后写入 QMS`,
     '完成 8D-2026-1218 根因确认与 D5/D6 措施验证，连续跟踪 3 个批次并更新检验规范'
   ]
   const summary = [
@@ -203,7 +205,7 @@ function buildQualityScenario({ db, step }) {
       preview: {
         system: 'QMS', action: '创建纠正措施 CAPA',
         fields: {
-          resource: 'capas', capa_no: 'CAPA-2026-021', source: '综合调度 / 8D-2026-1218',
+          resource: 'capas', capa_no: nextCapa, source: '综合调度 / 8D-2026-1218',
           issue: '批次 B20261218 烧结裂纹：烧结温度与冷却速率双超工艺窗口',
           action: '锁定烧结温度 1130~1165℃ 与冷却速率 20~30℃ 控制窗口，纳入 SPC 在线监控并设置偏离报警；冻结同批次库存并通知客户',
           owner: '李文博', due_date: '2027-01-15', status: '执行中', verify_result: '待验证', linked_ref: 'B20261218'
@@ -254,13 +256,13 @@ function buildKittingScenario({ db, step }) {
 
   const insights = [
     { level: 'risk', title: '高风险缺料：合金钢棒料缺口 300 件', text: `${riskyMo?.order_no}（${riskyMo?.product} ${riskyMo?.plan_qty} 件）缺合金钢棒料 300 件；PO-20261220-02 承诺交期 2027-01-04，较需求日期 2026-12-31 延迟 4 天，直接影响 ${riskOrder?.so_no}（${riskOrder?.customer}，${riskOrder?.qty} 件，交期 ${riskOrder?.due_date}）` },
-    { level: 'warn', title: '中风险缺料：烧结矿粉缺口 2000 kg', text: 'MO-20261228-01 需求 40000 kg、可用 38000 kg，缺口 2000 kg；PO-20261226-01 预计 2026-12-31 到货，较交期 2026-12-30 晚 1 天，影响 SO-2026-018（华东重工装备）' },
-    { level: 'warn', title: '石墨润滑剂缺料', text: 'MO-20261227-05 需求 120 kg、库存 70 kg，缺口 50 kg；PO-20261222-03 预计 2027-01-02 到货，影响当前工单（进度 70%）' },
+    { level: 'warn', title: '中风险缺料：烧结矿粉缺口 2000 kg', text: 'MO-20261228-01 需求 40000 kg、可用 38000 kg，缺口 2000 kg；PO-20261226-01 预计 2026-12-31 到货，较交期 2026-12-30 晚 1 天，影响 SO-2026-017（华东重工装备）' },
+    { level: 'warn', title: '石墨润滑剂缺料（高风险）', text: 'MO-20261227-05 需求 120 kg、库存 70 kg，缺口 50 kg；PO-20261222-03 承诺 2027-01-02 到货，较需求日期 2026-12-29 延迟 4 天，影响当前工单（进度 70%）' },
     { level: 'ok', title: '来料质量无阻塞', text: 'QMS 来料检验：合金添加剂（L20261225-03）与合金钢棒料（L20261224-01）均合格；烧结矿粉在途 2000 kg 已锁定' }
   ]
   const recommendations = [
     '针对 PO-20261220-02 联系宝钢特材确认加急发货，或申请跨厂调拨合金钢棒料 300 件优先保障 SO-2026-020',
-    '评估替代料/调整排产：暂停低优先级 MO-20261231-04，将产能优先分配给 SO-2026-018 / SO-2026-020',
+    '评估替代料/调整排产：暂停低优先级 MO-20261231-04，将产能优先分配给 SO-2026-017 / SO-2026-020',
     '对 PO-20261226-01（烧结矿粉 2000 kg）与 PO-20261222-03（石墨润滑剂 50 kg）提前预约到货检验，压缩收货周期',
     '与销售同步 SO-2026-020 延期风险，必要时与徐工液压协商分批交付'
   ]
@@ -269,7 +271,7 @@ function buildKittingScenario({ db, step }) {
     `**调度范围**：ERP / MES / WMS / QMS（4 个系统，${steps.length} 次工具调用）。`,
     '',
     `1. **高风险**：${riskyMo?.order_no}（${riskyMo?.product} ${riskyMo?.plan_qty} 件）缺合金钢棒料 300 件，预计 2027-01-04 到货，较需求日期延迟 4 天，影响 ${riskOrder?.so_no}（${riskOrder?.customer}，${riskOrder?.qty} 件，交期 ${riskOrder?.due_date}）。`,
-    '2. **中风险**：MO-20261228-01 缺烧结矿粉 2000 kg（PO 预计 12-31 到货，延迟 1 天）；MO-20261227-05 缺石墨润滑剂 50 kg（PO 预计 2027-01-02 到货）。',
+    '2. **中风险**：MO-20261228-01 缺烧结矿粉 2000 kg（PO 预计 12-31 到货，延迟 1 天）；MO-20261227-05 缺石墨润滑剂 50 kg（PO 预计 2027-01-02 到货，较需求日期延迟 4 天）。',
     '3. **质量**：来料检验全部合格，齐套风险主要来自供应交期而非质量。',
     '',
     '**建议**：催交/调拨合金钢棒料 → 调整排产优先保障高优先级订单 → 提前预约到货检验 → 与销售同步延期风险。'
@@ -430,6 +432,10 @@ function buildSafetyScenario({ db, step }) {
   const mesOrders = R(db, 'conn_mes', 'production_orders').filter((o) => o.line === '一号喷煤线' && o.status === '进行中')
   const docs = R(db, 'conn_plm', 'documents').filter((d) => ['STD-SAFE-004', 'STD-MNT-009'].includes(d.doc_no))
   const co = gasTags.find((t) => t.tag === 'GT-CO-01')
+  const pres = gasTags.find((t) => t.tag === 'GT-GAS-PRES')
+  const pressureText = pres && Number(pres.value) > Number(pres.warn_high)
+    ? `管网压力 ${pres.value} kPa（预警阈值 ${pres.warn_high} kPa，偏高）`
+    : `管网压力 ${pres?.value ?? '-'} kPa（正常）`
   const order = mesOrders[0]
 
   const steps = [
@@ -440,7 +446,7 @@ function buildSafetyScenario({ db, step }) {
       `未关闭隐患 ${hazards.length} 项（高风险 ${highHazards.length} 项）`,
       `高风险：${highHazards.map((h) => `${h.id} ${h.title}（期限 ${h.rectify_deadline}）`).join('；')}`),
     step('conn_scada', '读取煤气区域安全测点', "tags WHERE tag IN ('GT-CO-01','GT-GAS-PRES')", pickFields(gasTags, ['tag', 'name', 'value', 'unit', 'alarm_state', 'warn_high', 'alarm_high']),
-      `煤气区域 CO 浓度 ${co?.value} ppm（预警 24 / 报警 50 ppm），管网压力 8.2 kPa，均正常`,
+      `煤气区域 CO 浓度 ${co?.value} ppm（预警 24 / 报警 50 ppm）；${pressureText}`,
       `作业前 30 分钟内需复测 CO，确保 <24 ppm 并携带便携式检测仪`),
     step('conn_cmms', '核对检修计划与作业内容', "maintenance_plans WHERE equipment_code = 'M-101'", pickFields(plans, ['plan_no', 'task', 'cycle', 'last_done', 'next_due', 'owner', 'status']),
       `M-101 检修相关计划 ${plans.length} 项（均已逾期/即将到期），需在本次作业中一并执行`,
@@ -472,7 +478,7 @@ function buildSafetyScenario({ db, step }) {
     `**调度范围**：CMMS / SCADA / MES / PLM（4 个系统，${steps.length} 次工具调用）。`,
     '',
     `1. **许可与隐患**：待审批作业许可 ${pendingPermits.length} 项（含动火作业 1 项、M-101 检修 1 项）；未关闭隐患 ${hazards.length} 项，其中高风险 ${highHazards.length} 项（HZ-005 CO 报警仪故障、HZ-002 皮带机防护罩缺失）。`,
-    `2. **现场监测**：SCADA 高炉煤气区域 CO 浓度 ${co?.value} ppm（正常），管网压力 8.2 kPa；作业前 30 分钟必须复测。`,
+    `2. **现场监测**：SCADA 高炉煤气区域 CO 浓度 ${co?.value} ppm（${Number(co?.value) >= Number(co?.warn_high) ? '超预警' : '正常'}），${pressureText}；作业前 30 分钟必须复测。`,
     `3. **作业约束**：M-101 主轴承检查/油液取样计划均已逾期；必须执行停机 LOTO 一人一锁、能量隔离确认，并引用 STD-SAFE-004 v4.0 与 STD-MNT-009 v3.2。`,
     `4. **生产窗口**：在制工单 ${order?.order_no} 进度 ${order?.progress_pct}%；建议 22:00–02:00 低负荷窗口检修，产量影响约 450 t，煤粉库存可支撑。`,
     '',
@@ -640,7 +646,9 @@ export async function runDispatch(db, { scenarioKey, modelCode = 'auto', questio
   if (model) {
     const enhanced = await tryLlmEnhance({
       system: '你是数智江海·工业工作台的跨系统调度解释层，只能基于给定事实概括，不得编造数据。',
-      prompt: `请用不超过 150 字概括以下跨系统调度结论与首要行动：\n${result.summary.slice(0, 1800)}`
+      prompt: `请用不超过 150 字概括以下跨系统调度结论与首要行动：\n${result.summary.slice(0, 1800)}`,
+      scenarioKey: def.key,
+      db
     })
     if (enhanced) {
       llmNote = enhanced.trim()
@@ -652,7 +660,7 @@ export async function runDispatch(db, { scenarioKey, modelCode = 'auto', questio
   const durationMs = result.steps.reduce((s, x) => s + (x.durationMs || 0), 0) + 120 + (Date.now() - start)
   const tokensIn = estimateTokens(q + def.description + result.steps.map((s) => `${s.action} ${s.summary}`).join(' '))
   const tokensOut = estimateTokens(summary)
-  const totalTokens = recordModelUsage(db, model, tokensIn, tokensOut)
+  const totalTokens = recordModelUsage(db, model, tokensIn, tokensOut, actor?.site_id || null)
   const cost = calcTaskCost({
     tokensIn, tokensOut,
     inputPricePerK: model?.input_price || 0,
@@ -761,7 +769,9 @@ export async function runDispatch(db, { scenarioKey, modelCode = 'auto', questio
 }
 
 export function getDispatchRuns(db, limit = 20) {
-  return rows(db, 'SELECT * FROM dispatch_runs ORDER BY created_at DESC, rowid DESC LIMIT ?', Math.min(Number(limit) || 20, 100)).map((r) => {
+  const n = Number(limit)
+  const lim = Number.isFinite(n) ? Math.max(1, Math.min(Math.floor(n), 100)) : 20
+  return rows(db, 'SELECT * FROM dispatch_runs ORDER BY created_at DESC, rowid DESC LIMIT ?', lim).map((r) => {
     const hydrated = hydrateRun(db, r)
     return {
       id: hydrated.id, code: hydrated.code, scenarioKey: hydrated.scenarioKey, title: hydrated.title, question: hydrated.question,

@@ -1,6 +1,6 @@
 {
-  "time": "2026-12-30T02:50:56.791Z",
-  "base": "http://127.0.0.1:8787",
+  "time": "2026-12-31T02:10:33.320Z",
+  "base": "http://127.0.0.1:41975",
   "passed": 8,
   "failed": 0,
   "consoleErrors": [],
@@ -10,47 +10,47 @@
     {
       "name": "智能体中心：8 个已上线智能体均有「去使用」按钮，点击进入专属对话",
       "ok": true,
-      "ms": 2849
+      "ms": 3152
     },
     {
       "name": "智能体对话：真实 DeepSeek 按人设 + 关联技能读取系统并回答（含步骤与模型信息）",
       "ok": true,
-      "ms": 28424
+      "ms": 22666
     },
     {
       "name": "智能体入口复用：安全培训助手「去使用」显示专属欢迎页",
       "ok": true,
-      "ms": 1655
+      "ms": 2499
     },
     {
       "name": "创建智能体（对话式）：DeepSeek 生成草稿 → 创建并上线 → 去使用对话",
       "ok": true,
-      "ms": 12876
+      "ms": 10523
     },
     {
       "name": "对话创建技能：DeepSeek 生成 SKILL.md 草稿 → 保存并上架",
       "ok": true,
-      "ms": 12233
+      "ms": 8182
     },
     {
       "name": "导入技能：上传 SKILL.md → 未上架 → 点击上架",
       "ok": true,
-      "ms": 2076
+      "ms": 2186
     },
     {
       "name": "跨系统问答迁移：系统集成界面不再展示，问答界面提供入口并可读取全部系统",
       "ok": true,
-      "ms": 17593
+      "ms": 11440
     },
     {
       "name": "审计链路与数据核对",
       "ok": true,
-      "ms": 22
+      "ms": 26
     }
   ],
   "created": {
     "agent": {
-      "id": "agc_my9jf1fc435326f0",
+      "id": "agc_myaxf67g74ad0f4b",
       "code": "AG-CUSTOM-01",
       "name": "能耗管家",
       "level": "L2",
@@ -61,8 +61,8 @@
       ]
     },
     "skill": {
-      "id": "skill_equipment_lubrication",
-      "key": "equipment-lubrication",
+      "id": "skill_lubrication_management",
+      "key": "lubrication-management",
       "name": "设备润滑管理",
       "category": "设备",
       "status": "已上架",

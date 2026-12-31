@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Alert, Button, Checkbox, Progress, Steps, Table, Tag } from 'antd'
 import { message } from '../utils/feedback'
-import { ReloadOutlined } from '@ant-design/icons'
+import { ArrowRightOutlined, ReloadOutlined } from '@ant-design/icons'
 import { api } from '../api/client'
 import { useLoader } from '../api/hooks'
 import { useAppSelector } from '../store'
@@ -10,34 +11,49 @@ import EChart from '../components/Charts'
 
 const PRIORITY_COLOR: Record<string, string> = { P0: '#E45757', P1: '#F3AD48', P2: '#8fa4c2' }
 
+const escHtml = (v: any) => String(v ?? '').replace(/[&<>"']/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c] || c)
+
 export default function ScenariosPage() {
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const user = useAppSelector((s) => s.session.user)
   const { data, loading, error, reload } = useLoader('/scenarios')
   const [selectedKey, setSelectedKey] = useState('equipment')
   const [detail, setDetail] = useState<any>(null)
   const [detailLoading, setDetailLoading] = useState(false)
+  const [detailError, setDetailError] = useState('')
+  const detailSeqRef = useRef(0)
 
   const scenarios: any[] = data?.scenarios || []
   const packages: any[] = data?.packages || []
   const gates: any[] = data?.gates || []
 
   const loadDetail = async (key: string) => {
-    setSelectedKey(key)
+    const seq = ++detailSeqRef.current
     setDetailLoading(true)
+    setDetailError('')
     try {
       const res = await api.get(`/scenarios/${key}`)
+      if (seq !== detailSeqRef.current) return
+      setSelectedKey(key)
       setDetail(res)
     } catch (e: any) {
-      message.error(e.message || '加载场景详情失败')
+      if (seq !== detailSeqRef.current) return
+      const msg = e?.message || '加载场景详情失败'
+      setDetailError(msg)
+      message.error(msg)
     } finally {
-      setDetailLoading(false)
+      if (seq === detailSeqRef.current) setDetailLoading(false)
     }
   }
 
+  const queryKey = searchParams.get('key') || ''
   useEffect(() => {
-    if (!loading && scenarios.length && !detail) loadDetail(selectedKey)
+    if (loading || !scenarios.length) return
+    const wanted = queryKey && scenarios.some((x: any) => x.key === queryKey) ? queryKey : selectedKey
+    if (!detail || wanted !== selectedKey || detailError) loadDetail(wanted)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, scenarios.length])
+  }, [loading, scenarios.length, queryKey])
 
   const scenarioNumbers = useMemo(() => {
     const map: Record<string, number> = {}
@@ -88,7 +104,7 @@ export default function ScenariosPage() {
       tooltip: {
         formatter: (p: any) => {
           const d = p.data
-          return `<b>${d[4]}. ${d[3]}</b>（${d[6]}）<br/>业务价值 ${d[8]} · 落地可行性 ${d[7]} · 可复制性 ${d[2]}${d[9] ? '<br/><span style="color:#8fa4c2">同分场景为避免重叠已小幅错开显示</span>' : ''}`
+          return `<b>${escHtml(d[4])}. ${escHtml(d[3])}</b>（${escHtml(d[6])}）<br/>业务价值 ${escHtml(d[8])} · 落地可行性 ${escHtml(d[7])} · 可复制性 ${escHtml(d[2])}${d[9] ? '<br/><span style="color:#8fa4c2">同分场景为避免重叠已小幅错开显示</span>' : ''}`
         }
       },
       xAxis: { name: '落地可行性 →', nameLocation: 'middle', nameGap: 28, min: 0, max: 10, interval: 2, splitLine: { lineStyle: { type: 'dashed', color: '#e9edf4' } } },
@@ -219,10 +235,20 @@ export default function ScenariosPage() {
       </div>
 
       <div className="wb-card" style={{ marginBottom: 16 }}>
-        {detailLoading || !cur ? (
+        {detailLoading && !cur ? (
           <Loading text="加载场景详情…" />
+        ) : !cur ? (
+          <div className="wb-stack" style={{ gap: 8 }}>
+            <div style={{ color: '#cf1322' }}>{detailError || '场景详情加载失败'}</div>
+            <div>
+              <Button icon={<ReloadOutlined />} onClick={() => loadDetail(selectedKey)}>重试加载详情</Button>
+            </div>
+          </div>
         ) : (
           <>
+            {detailError ? (
+              <Alert type="warning" showIcon style={{ marginBottom: 10 }} message={<span style={{ fontSize: 12.5 }}>场景详情刷新失败：{detailError}（当前展示上一次成功加载的内容）</span>} />
+            ) : null}
             <div className="wb-flex-between" style={{ flexWrap: 'wrap', alignItems: 'flex-start' }}>
               <div>
                 <div className="wb-flex" style={{ flexWrap: 'wrap' }}>
@@ -233,23 +259,28 @@ export default function ScenariosPage() {
                 <div className="wb-muted" style={{ fontSize: 13, marginTop: 4 }}>{cur.description}</div>
                 <div className="wb-subtle" style={{ marginTop: 4 }}>业务 Owner：{cur.owner}</div>
               </div>
-              {detail.package ? (
-                <div className="wb-card" style={{ padding: 10, minWidth: 250, background: '#fbfcfe' }}>
-                  <div style={{ fontWeight: 600, fontSize: 13 }}>
-                    {detail.package.name} <span className="wb-subtle">{detail.package.version}</span>
+              <div className="wb-stack" style={{ gap: 8, alignItems: 'flex-end' }}>
+                <Button type="primary" icon={<ArrowRightOutlined />} onClick={() => navigate(`/apps/${cur.key}`)}>
+                  进入应用运行
+                </Button>
+                {detail.package ? (
+                  <div className="wb-card" style={{ padding: 10, minWidth: 250, background: '#fbfcfe' }}>
+                    <div style={{ fontWeight: 600, fontSize: 13 }}>
+                      {detail.package.name} <span className="wb-subtle">{detail.package.version}</span>
+                    </div>
+                    <div className="wb-subtle">
+                      复用率 {detail.package.reusePct}% · 复制周期 {detail.package.replicationWeeks} 周 · {detail.package.status}
+                    </div>
+                    <div className="wb-flex" style={{ flexWrap: 'wrap', marginTop: 6 }}>
+                      {detail.package.assets.slice(0, 6).map((a: string) => (
+                        <Tag key={a} style={{ marginInlineEnd: 0 }}>{a}</Tag>
+                      ))}
+                    </div>
                   </div>
-                  <div className="wb-subtle">
-                    复用率 {detail.package.reusePct}% · 复制周期 {detail.package.replicationWeeks} 周 · {detail.package.status}
-                  </div>
-                  <div className="wb-flex" style={{ flexWrap: 'wrap', marginTop: 6 }}>
-                    {detail.package.assets.slice(0, 6).map((a: string) => (
-                      <Tag key={a} style={{ marginInlineEnd: 0 }}>{a}</Tag>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <Tag>尚无场景包</Tag>
-              )}
+                ) : (
+                  <Tag>尚无场景包</Tag>
+                )}
+              </div>
             </div>
 
             <div className="wb-grid wb-grid-4" style={{ marginTop: 12, gap: 12 }}>

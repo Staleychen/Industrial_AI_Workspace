@@ -70,9 +70,9 @@ function ensureLauncherDir() {
   fs.mkdirSync(LAUNCHER_DIR, { recursive: true })
 }
 function checkNode() {
-  const major = Number(process.versions.node.split('.')[0])
-  if (major < 22) {
-    throw new Error(`需要 Node.js 22 或更高版本（当前 ${process.versions.node}），后端依赖内置 node:sqlite`)
+  const [major, minor] = process.versions.node.split('.').map((x) => Number(x))
+  if (major < 22 || (major === 22 && minor < 13)) {
+    throw new Error(`需要 Node.js 22.13 或更高版本（当前 ${process.versions.node}），后端依赖免实验标志的 node:sqlite`)
   }
 }
 function isAlive(pid) {
@@ -84,6 +84,44 @@ function isAlive(pid) {
     return e.code === 'EPERM'
   }
 }
+function isExpectedProcess(pid, kind = 'server', webPort = null) {
+  if (!pid || !isAlive(pid)) return false
+  if (process.platform !== 'linux') return true
+  try {
+    const raw = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8')
+    const cmd = raw.replace(/\0/g, ' ')
+    if (kind === 'web') {
+      const looksWeb = cmd.includes('vite') || (cmd.includes('npm') && cmd.includes('run dev')) || cmd.includes('/web/')
+      const portOk = !webPort || cmd.includes(String(webPort)) || cmd.includes(`--port ${webPort}`) || cmd.includes('vite')
+      return /vite|npm|node/.test(cmd) && looksWeb && portOk
+    }
+    return cmd.includes('server/src/index.js') || cmd.includes('workbench-launcher')
+  } catch {
+    return false
+  }
+}
+function rotateLogIfNeeded(file, maxBytes = 5 * 1024 * 1024) {
+  try {
+    if (!fs.existsSync(file)) return
+    const size = fs.statSync(file).size
+    if (size <= maxBytes) return
+    const backup = `${file}.1`
+    try {
+      fs.rmSync(backup, { force: true })
+    } catch {
+      // ignore
+    }
+    fs.renameSync(file, backup)
+  } catch {
+    // ignore
+  }
+}
+function spawnEnv(extra = {}) {
+  const env = { ...process.env, ...extra }
+  if (!env.WB_DB && process.env.WB_DB) env.WB_DB = process.env.WB_DB
+  return env
+}
+
 function readState() {
   try {
     return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'))
@@ -154,6 +192,23 @@ function commandExists(cmd) {
   const res = spawnSync(probe, [cmd], { stdio: 'ignore' })
   return res.status === 0
 }
+function browserLaunchEnv() {
+  const env = { ...process.env }
+  if (process.platform === 'linux') {
+    // 部分 Linux 桌面（如统信 UOS）中，浏览器若由开机门户脚本等最小环境启动，会缺少 fcitx 输入法环境变量，
+    // 导致搜狗等中文输入法在该浏览器进程内全部失效。启动器主动补齐，已存在的用户环境变量优先。
+    const fcitx = commandExists('fcitx-remote') || commandExists('fcitx5-remote') || commandExists('fcitx')
+    if (fcitx) {
+      env.GTK_IM_MODULE = env.GTK_IM_MODULE || 'fcitx'
+      env.QT_IM_MODULE = env.QT_IM_MODULE || 'fcitx'
+      env.XMODIFIERS = env.XMODIFIERS || '@im=fcitx'
+      env.INPUT_METHOD = env.INPUT_METHOD || 'fcitx'
+      env.CLUTTER_IM_MODULE = env.CLUTTER_IM_MODULE || 'fcitx'
+      env.SDL_IM_MODULE = env.SDL_IM_MODULE || 'fcitx'
+    }
+  }
+  return env
+}
 function openBrowser(url) {
   try {
     if (process.platform === 'darwin') {
@@ -165,12 +220,32 @@ function openBrowser(url) {
       return true
     }
     if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) return false
+    const env = browserLaunchEnv()
+    const direct = [
+      process.env.WB_BROWSER_BIN,
+      '/usr/share/browser/browser',
+      '/opt/apps/org.deepin.browser/files/org.deepin.browser',
+      '/usr/bin/google-chrome',
+      '/usr/bin/chromium',
+      '/usr/bin/chromium-browser'
+    ].filter((p) => p && fs.existsSync(p))
+    for (const bin of direct) {
+      try {
+        const args = bin.includes('/usr/share/browser/browser') ? ['--use-angle=gl', '--enable-gpu-compositing', '--new-window', url] : ['--new-window', url]
+        const child = spawn(bin, args, { detached: true, stdio: 'ignore', env })
+        child.on('error', () => {})
+        child.unref()
+        return true
+      } catch {
+        // try next
+      }
+    }
     for (const [cmd, args] of [
       ['xdg-open', [url]],
       ['gio', ['open', url]]
     ]) {
       if (!commandExists(cmd)) continue
-      const child = spawn(cmd, args, { detached: true, stdio: 'ignore' })
+      const child = spawn(cmd, args, { detached: true, stdio: 'ignore', env })
       child.on('error', () => {})
       child.unref()
       return true
@@ -222,11 +297,13 @@ function buildReason() {
   if (!fs.existsSync(DIST_INDEX)) return 'web/dist 不存在'
   const distTime = fs.statSync(DIST_INDEX).mtimeMs
   let srcTime = newestMtime(path.join(WEB_DIR, 'src'))
-  for (const f of ['index.html', 'package.json', 'vite.config.ts', 'tsconfig.json']) {
+  const publicDir = path.join(WEB_DIR, 'public')
+  if (fs.existsSync(publicDir)) srcTime = Math.max(srcTime, newestMtime(publicDir))
+  for (const f of ['index.html', 'package.json', 'package-lock.json', 'vite.config.ts', 'tsconfig.json']) {
     const p = path.join(WEB_DIR, f)
     if (fs.existsSync(p)) srcTime = Math.max(srcTime, fs.statSync(p).mtimeMs)
   }
-  if (srcTime > distTime) return '前端源码有更新'
+  if (srcTime > distTime) return '前端源码/资源有更新'
   return ''
 }
 function buildWeb() {
@@ -251,6 +328,7 @@ function buildWeb() {
 }
 function spawnDetachedNode(args, { cwd = ROOT, env = process.env, logFile = LOG_FILE, banner = '' } = {}) {
   ensureLauncherDir()
+  rotateLogIfNeeded(logFile)
   const fd = fs.openSync(logFile, 'a')
   if (banner) fs.writeSync(fd, `\n[launcher] ${new Date().toISOString()} ${banner}\n`)
   const child = spawn(process.execPath, args, {
@@ -265,6 +343,7 @@ function spawnDetachedNode(args, { cwd = ROOT, env = process.env, logFile = LOG_
 }
 function spawnDetachedCommand(cmd, args, { cwd = ROOT, env = process.env, logFile = WEB_LOG_FILE, banner = '' } = {}) {
   ensureLauncherDir()
+  rotateLogIfNeeded(logFile)
   const fd = fs.openSync(logFile, 'a')
   if (banner) fs.writeSync(fd, `\n[launcher] ${new Date().toISOString()} ${banner}\n`)
   const child = spawn(cmd, args, {
@@ -341,14 +420,13 @@ function printHelp() {
 
 function printStarted(state, opened) {
   const url = state.url
-  const direct = state.mode === 'dev' ? state.url : `${url}?user=u_equip#/tasks/task-1`
   console.log('')
   console.log('数智江海·工业工作台已启动')
   console.log(`  地址          ${url}`)
-  console.log(`  演示身份直达  ${direct}`)
   console.log(`  模式          ${state.mode === 'dev' ? '开发模式（Vite 热更新 + 后端）' : '生产模式（单口静态托管 web/dist）'}`)
   console.log(`  PID           ${state.pid}${state.pidWeb ? `（后端 ${state.pid} / 前端 ${state.pidWeb}）` : ''}`)
   console.log(`  日志          ${state.log}${state.webLog ? `\n  前端日志      ${state.webLog}` : ''}`)
+  console.log('  登录方式      选择账号并输入密码；首次生产启动若未设置 INITIAL_PASSWORD，初始密码见 server/data/initial-admin-password.txt（0600）')
   console.log('')
   console.log(`  查看状态: launcher/workbench-launcher.sh status`)
   console.log(`  停止服务: launcher/workbench-launcher.sh stop`)
@@ -368,7 +446,9 @@ async function cmdStart() {
   const existing = readState()
   if (existing) {
     const health = await fetchHealth(existing.port)
-    if (isAlive(existing.pid) && health) {
+    const serverOk = isAlive(existing.pid) && isExpectedProcess(existing.pid, 'server')
+    const webOk = !existing.pidWeb || (isAlive(existing.pidWeb) && isExpectedProcess(existing.pidWeb, 'web', existing.webPort) && (await fetchHttpStatus(`http://127.0.0.1:${existing.webPort}/`, 1200)) > 0)
+    if (serverOk && health && webOk) {
       console.log(`工作台已在运行：${existing.url}（PID ${existing.pid}，${existing.mode === 'dev' ? '开发模式' : '生产模式'}）`)
       if (!noBrowser) {
         const opened = openBrowser(existing.url)
@@ -376,7 +456,7 @@ async function cmdStart() {
       }
       return
     }
-    if (isAlive(existing.pid)) {
+    if (isAlive(existing.pid) && isExpectedProcess(existing.pid, 'server')) {
       throw new Error(`检测到启动器记录的进程（PID ${existing.pid}）仍在，但健康检查未通过；请先执行 stop 或查看 logs`)
     }
     clearState()
@@ -407,7 +487,7 @@ async function startProdMode() {
   ensureServerDependencies()
   buildWeb()
   const child = spawnDetachedNode([SERVER_ENTRY], {
-    env: { ...process.env, PORT: String(port) },
+    env: spawnEnv({ PORT: String(port), NODE_ENV: 'production' }),
     logFile: LOG_FILE,
     banner: `start prod mode port=${port}`
   })
@@ -443,7 +523,7 @@ async function startDevMode() {
     throw new Error(`前端端口 ${webPort} 已被占用，请用 --web-port 指定其它端口`)
   }
   const serverChild = spawnDetachedNode([SERVER_ENTRY], {
-    env: { ...process.env, PORT: String(port) },
+    env: spawnEnv({ PORT: String(port), NODE_ENV: 'development' }),
     logFile: LOG_FILE,
     banner: `start dev mode backend port=${port}`
   })
@@ -452,7 +532,7 @@ async function startDevMode() {
     ['run', 'dev', '--', '--port', String(webPort), '--host', '127.0.0.1'],
     {
       cwd: WEB_DIR,
-      env: { ...process.env, WB_API_TARGET: `http://127.0.0.1:${port}` },
+      env: spawnEnv({ WB_API_TARGET: `http://127.0.0.1:${port}` }),
       logFile: WEB_LOG_FILE,
       banner: `start dev mode vite port=${webPort} -> api ${port}`
     }
@@ -514,11 +594,12 @@ async function cmdStop() {
     }
     return
   }
-  const pids = [state.pid, state.pidWeb].filter(Boolean)
-  const alive = pids.filter(isAlive)
+  const serverPids = state.pid && isAlive(state.pid) && isExpectedProcess(state.pid, 'server') ? [state.pid] : []
+  const webPids = state.pidWeb && isAlive(state.pidWeb) && isExpectedProcess(state.pidWeb, 'web', state.webPort) ? [state.pidWeb] : []
+  const alive = [...serverPids, ...webPids]
   if (!alive.length) {
     clearState()
-    console.log('工作台已停止（清理了过期的状态记录）。')
+    console.log('工作台已停止（清理了过期的状态记录；为保护系统未终止无法确认为工作台的进程）。')
     return
   }
   for (const pid of alive) terminate(pid)
@@ -536,6 +617,10 @@ async function cmdStop() {
 async function cmdRestart() {
   await cmdStop()
   await sleep(400)
+  const still = await fetchHealth(port)
+  if (still) {
+    throw new Error(`端口 ${port} 上仍有工作台实例在运行（非启动器托管或未能停止），无法自动重启；请先手动停止后重试`)
+  }
   await cmdStart()
 }
 
@@ -544,9 +629,15 @@ async function cmdStatus() {
   const state = readState()
   if (state) {
     const health = await fetchHealth(state.port)
-    const alive = isAlive(state.pid)
+    const alive = isAlive(state.pid) && isExpectedProcess(state.pid, 'server')
     console.log(`模式: ${state.mode === 'dev' ? '开发模式（Vite + 后端）' : '生产模式（单口静态托管）'}`)
     console.log(`地址: ${state.url}`)
+    const webAlive = !state.pidWeb || (isAlive(state.pidWeb) && isExpectedProcess(state.pidWeb, 'web', state.webPort) && (await fetchHttpStatus(`http://127.0.0.1:${state.webPort}/`, 1200)) > 0)
+    if (alive && health && !webAlive) {
+      console.log(`状态: 部分运行中（后端 PID ${state.pid} 健康，但前端 Vite 进程未运行）`)
+      console.log(`日志: ${state.log}${state.webLog ? `\n前端日志: ${state.webLog}` : ''}`)
+      return
+    }
     if (alive && health) {
       const upSeconds = (Date.now() - new Date(state.startedAt).getTime()) / 1000
       console.log(`状态: 运行中（PID ${state.pid}${state.pidWeb ? ` / 前端 ${state.pidWeb}` : ''}，已运行 ${formatDuration(upSeconds)}）`)
@@ -576,7 +667,7 @@ async function cmdOpen() {
   const state = readState()
   const activePort = state && (await fetchHealth(state.port)) ? state.port : (await fetchHealth(port)) ? port : null
   if (!activePort) throw new Error('工作台未运行，请先执行 start')
-  const url = `http://127.0.0.1:${activePort}/`
+  const url = state?.url && /^https?:\/\//.test(state.url) ? state.url : `http://127.0.0.1:${activePort}/`
   const opened = openBrowser(url)
   console.log(opened ? `已在浏览器打开：${url}` : `无法自动打开浏览器，请手动访问：${url}`)
 }
@@ -598,9 +689,11 @@ async function cmdLogs() {
         const size = fs.statSync(file).size
         if (size < offset) offset = 0
         if (size === offset) return
+        let start = offset
+        if (size - offset > 128 * 1024) start = size - 128 * 1024
         const fd = fs.openSync(file, 'r')
-        const buf = Buffer.alloc(size - offset)
-        fs.readSync(fd, buf, 0, buf.length, offset)
+        const buf = Buffer.alloc(size - start)
+        fs.readSync(fd, buf, 0, buf.length, start)
         fs.closeSync(fd)
         offset = size
         process.stdout.write(buf.toString('utf8'))
@@ -636,36 +729,21 @@ async function confirmOrAbort(questionText) {
 async function cmdReset() {
   const state = readState()
   const activePort = state?.port || port
-  const health = await fetchHealth(activePort)
+  const health = (await fetchHealth(activePort)) || (await fetchHealth(port))
   if (health) {
-    const ok = await confirmOrAbort('将清空当前任务、审批、交付物与审计日志，并恢复为初始种子数据。确认继续？')
-    if (!ok) {
-      console.log('已取消')
-      return
-    }
-    const res = await fetch(`http://127.0.0.1:${activePort}/api/dev/reset`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-User-Id': 'u_itot' },
-      body: '{}'
-    })
-    const body = await res.json().catch(() => ({}))
-    if (!res.ok) throw new Error(body.error || `重置失败（HTTP ${res.status}）`)
-    console.log('✔ 演示数据已重置为种子状态（6 个任务、11 份知识资产、8 个技能、8 个智能体、11 个连接器）')
-    return
+    throw new Error('服务正在运行：出于生产安全，启动器不会在线清空数据库。请先执行 stop，再执行 reset（离线重建种子库）；测试环境如需在线重置，需以 ENABLE_DEMO_RESET=true 启动实例并以管理员会话调用认证接口。')
   }
-  const ok = await confirmOrAbort('服务未运行。将删除本地演示数据库 server/data/workbench.db*，下次启动会自动重建种子数据。确认继续？')
+  const dbPath = process.env.WB_DB ? path.resolve(process.env.WB_DB) : path.join(ROOT, 'server', 'data', 'workbench.db')
+  const ok = await confirmOrAbort(`服务未运行。将删除本地演示数据库 ${dbPath}*，下次启动会自动重建种子数据。确认继续？`)
   if (!ok) {
     console.log('已取消')
     return
   }
-  const dataDir = path.join(ROOT, 'server', 'data')
   const removed = []
-  if (fs.existsSync(dataDir)) {
-    for (const f of fs.readdirSync(dataDir)) {
-      if (f.startsWith('workbench.db')) {
-        fs.rmSync(path.join(dataDir, f), { force: true })
-        removed.push(f)
-      }
+  for (const f of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
+    if (fs.existsSync(f)) {
+      fs.rmSync(f, { force: true })
+      removed.push(path.basename(f))
     }
   }
   console.log(removed.length ? `✔ 已删除：${removed.join(', ')}（下次启动将重建种子数据）` : '没有需要删除的演示数据库文件')
@@ -678,7 +756,7 @@ Version=1.0
 Name=数智江海·工业工作台
 Name[en]=Shuzhi Jianghai Industrial Workbench
 Comment=一键启动数智江海·工业工作台并打开浏览器
-Exec="${SH_WRAPPER}" start
+Exec="${SH_WRAPPER.replace(/"/g, '\\"')}" start
 Icon=${path.join(__dirname, 'icon.svg')}
 Terminal=false
 Categories=Development;
@@ -712,6 +790,9 @@ function cmdInstallDesktop() {
   }
   if (commandExists('update-desktop-database')) {
     spawnSync('update-desktop-database', [appsDir], { stdio: 'ignore' })
+  }
+  if (commandExists('gio')) {
+    for (const t of targets) spawnSync('gio', ['set', t, 'metadata::trusted', 'true'], { stdio: 'ignore' })
   }
   console.log('✔ 已安装桌面启动入口：')
   for (const t of targets) console.log(`  - ${t}`)

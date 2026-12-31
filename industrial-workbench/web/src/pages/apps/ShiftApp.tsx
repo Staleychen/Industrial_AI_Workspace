@@ -4,15 +4,13 @@ import { Alert, Button, Select, Table, Tag } from 'antd'
 import { message } from '../../utils/feedback'
 import { PlayCircleOutlined } from '@ant-design/icons'
 import { api } from '../../api/client'
-import { useWorkspace } from '../../api/hooks'
 import { Loading, StatCard, StatusTag, fmtPct, formatDateTime } from '../../components/common'
 import EChart from '../../components/Charts'
 import ArtifactList from '../../components/ArtifactList'
 import TaskCard from '../../components/TaskCard'
 
-export default function ShiftApp() {
+export default function ShiftApp({ ws, loading = false, reload = () => undefined }: any = {}) {
   const navigate = useNavigate()
-  const { ws, loading, reload } = useWorkspace('shift')
   const kpiDaily = ws?.kpiDaily || []
   const [date, setDate] = useState('')
   const [running, setRunning] = useState(false)
@@ -27,7 +25,7 @@ export default function ShiftApp() {
       tooltip: { trigger: 'axis' },
       xAxis: { type: 'category', data: kpiDaily.map((r: any) => String(r.date).slice(5)), axisLabel: { fontSize: 11 } },
       yAxis: [
-        { type: 'value', name: '比率', min: 0.6, max: 1, axisLabel: { formatter: (v: number) => `${Math.round(v * 100)}%`, fontSize: 11 } },
+        { type: 'value', name: '比率', min: (v: any) => Math.max(0, Math.min(0.9, Math.floor(v.min * 10) / 10)), max: 1, axisLabel: { formatter: (v: number) => `${Math.round(v * 100)}%`, fontSize: 11 } },
         { type: 'value', name: '停机(min)', axisLabel: { fontSize: 11 }, splitLine: { show: false } }
       ],
       series: [

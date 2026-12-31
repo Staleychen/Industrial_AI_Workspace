@@ -338,7 +338,7 @@ export function ArtifactBody({ artifact }: { artifact: any }) {
                   { title: '位号', dataIndex: 'tag' },
                   { title: '最新值', render: (_: any, r: any) => `${r.lastValue} ${r.unit}` },
                   { title: '均值 / 阈值', render: (_: any, r: any) => `${r.stats?.mean} / ${r.warnHigh ?? '-'}~${r.alarmHigh ?? '-'}` },
-                  { title: '趋势', render: (_: any, r: any) => (r.trend?.rising ? '上升' : '平稳') },
+                  { title: '趋势', render: (_: any, r: any) => { const slope = Number(r.trend?.slopePerStep ?? r.trend?.slope ?? 0); return r.trend?.rising || slope > 0 ? '上升' : slope < 0 ? '下降' : '平稳' } },
                   { title: '状态', dataIndex: 'status', render: (v: string) => <StatusTag status={v === 'alarm' ? '报警' : v === 'warning' ? '预警' : '正常'} /> }
                 ]}
               />

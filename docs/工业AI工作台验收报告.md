@@ -504,3 +504,123 @@ cd server && npm start                                  # 访问 http://127.0.0.
 8. 审计核对：存在 `account.create` / `account.update`，哈希链校验有效；账号统计 9 个（含新建测试账号）。`npm run test:admin` 报告：`e2e/brand-admin-acceptance-report.json`；截图：`e2e/screenshots/ad-01-login.png`、`ad-02-admin-workbench.png`、`ad-03-accounts.png`、`ad-04-account-create.png`、`ad-05-account-disabled.png`、`ad-06-new-account-workbench.png`、`ad-07-accounts-forbidden.png`、`ad-08-admin-approvals.png`、`ad-09-admin-settings.png`。
 
 **验收结论**：平台已更名为「数智江海·工业工作台」；超级管理员账号 `u_admin` 已上线，拥有全部权限（审批、平台参数、阶段门、全部模块），并提供完整的账号管理（新增/编辑/角色调整/启用停用、保护规则、审计）。单元测试 32/32、新端到端 8/8 与全部旧回归（29/29、10/10、8/8、6/6、8/8）全部通过，0 Console / Page Errors。重置演示数据后内置账号为 8 个（超级管理员 + 七类核心用户）；最终验收库保留测试新增账号 `u_planner2`（李质量 / 质量工程师 / 启用）供查看，可通过「重置演示数据」恢复种子账号。
+
+---
+
+## 十三、演示视频 v2 重制（2026-12-30）
+
+**背景**：旧版演示视频（2026-12-29 录制，工业AI工作台-功能演示-1080P*.mp4）存在①品牌为更名前的「工业 AI 工作台」；②未覆盖后续新增的企业系统集群、综合调度、DeepSeek 跨系统问答、智能体/技能工坊、超级管理员与账号管理；③字幕观感与配音匹配度不足（录屏内嵌讲解字幕条与旁白不是同一套文案，配音旁白仅外挂 SRT 未进入画面）。本次**从脚本到成片整体重制**。
+
+### 13.1 重制方案与质量改进
+
+| 维度 | 旧版 v1 | 新版 v2 |
+| --- | --- | --- |
+| 品牌与内容 | 旧品牌；8 章旧功能 | 新品牌「数智江海·工业工作台」；片头 + 10 章 + 片尾，覆盖全部当前功能（含新功能演示） |
+| 字幕 | 录屏内 CSS 底部讲解字幕条（与旁白不同文案）+ 外挂 SRT | **去掉录屏内字幕条**；旁白逐句专业字幕直接烧录：思源黑体 Medium 44px、白字深色描边（Outline 2.4/Shadow 1.2）+ 底部渐变遮罩；与口播逐句一致，62 句、时间码精确同步；外挂 SRT 同步输出；静态标题卡/片尾卡亦完整显示字幕（先归一化 CFR 25fps 中间片再烧录，解决 Playwright VFR 静态段无帧导致字幕丢失） |
+| 配音 | `zh-CN-YunyangNeural` +5%，45 句，含 2 处 1.02 加速 | `zh-CN-YunyangNeural` +5%，**62 句**，新增 5 句补齐长章节；全部 tempo **1.00**，各章旁白在结束前约 2–3s 自然收束（如 ch2 +37.4/39.4s、ch8 +50.7/54.2s） |
+| 画面 | 1920×1080 H.264 25fps ≈0.94 Mbps | 1920×1080 H.264 High L4.0 25fps **CRF18 / 1.66 Mbps**；CRF15 CFR 中间片 + CRF18 最终编码，画面文字更清晰 |
+| 内容深度 | 静态/确定性流程为主 | 真实 DeepSeek 内容：预置「读取全部 11 套系统（11/11）」跨系统问答记录（13,687 tokens）与设备诊断智能体会话（真实工具调用记录）；录制中实时演示对话创建智能体（能耗管家）与对话创建技能（设备润滑管理）；综合调度 M-101 场景真实运行并生成报告 |
+| 音质 | 旁白 + 轻配乐；-16.24 LUFS / TP -0.86 dBTP | 原创轻配乐（约 -33 LUFS，低于人声约 17 dB）；成片实测 **-16.25 LUFS / TP -0.89 dBTP**（mean -20.7 dB / max -1.0 dB） |
+| 附属物料 | 封面/速览旧品牌 | 新封面（新品牌标题卡）与 12 格章节速览（片头 + 10 章 + 片尾，带标签） |
+
+**章节设计（12 个检测时间窗）**：
+
+| 章节 | 时间窗（s） | 时长 | 旁白句数 | tempo | 旁白收束点 |
+| --- | --- | --- | --- | --- | --- |
+| 片头标题卡 | 2.20–10.60 | 8.40s | 1 | 1.00 | +6.0s |
+| 第 1 章 统一入口与角色工作台 | 11.20–45.80 | 34.60s | 5 | 1.00 | +32.2s |
+| 第 2 章 超级管理员与账号管理 | 45.80–85.20 | 39.40s | 6 | 1.00 | +37.4s |
+| 第 3 章 AI 对话 · 跨系统数据问答 | 85.20–122.60 | 37.40s | 6 | 1.00 | +35.0s |
+| 第 4 章 智能体中心 · 去使用与对话创建 | 122.60–162.20 | 39.60s | 6 | 1.00 | +37.6s |
+| 第 5 章 技能中心 · 创建、导入与上架 | 162.20–209.40 | 47.20s | 7 | 1.00 | +44.3s |
+| 第 6 章 企业系统集群 · 11 套业务系统 | 209.40–245.60 | 36.20s | 5 | 1.00 | +33.9s |
+| 第 7 章 连接与模型 · 综合调度 | 245.60–286.60 | 41.00s | 6 | 1.00 | +38.7s |
+| 第 8 章 AI 对话 · Codex 风格任务闭环 | 286.60–340.80 | 54.20s | 8 | 1.00 | +50.7s |
+| 第 9 章 任务与受控审批闭环 | 340.80–375.00 | 34.20s | 5 | 1.00 | +31.9s |
+| 第 10 章 能力全景 · 从应用到治理 | 375.00–417.00 | 42.00s | 6 | 1.00 | +40.4s |
+| 片尾卡 | 417.00–426.96 | 9.96s | 1 | 1.00 | +8.1s |
+| **合计** | 2.20–426.96 | 424.76s | **62 句** | — | 视频总长 **426.96s（7:07）** |
+
+### 13.2 交付物与制作流水线
+
+| 文件（`demo/`） | 说明 |
+| --- | --- |
+| **`数智江海·工业工作台-功能演示-1080P.mp4`** | 主成片：1920×1080 / H.264 High@L4.0 / yuv420p / 25fps / 视频 1.66 Mbps + AAC 192k 48kHz 立体声 / 426.96s / 94.76 MB（99,358,064 bytes） |
+| `数智江海·工业工作台-功能演示-字幕.srt` | 外挂字幕，62 句，时间码与烧录字幕/语音一致 |
+| `数智江海·工业工作台-功能演示-封面.png` | 1920×1080 新品牌封面（取自片头标题卡） |
+| `数智江海·工业工作台-功能演示-章节速览.png` | 1920×1088，12 格章节速览（片头 + 10 章 + 片尾，含标签） |
+| `e2e/demo-narration-v2.json` | 62 句旁白脚本与 12 个时间窗的 lead/gap/tail 配置 |
+| `e2e/demo-video-v2.mjs` / `demo-video-v2-report.json` | 录制脚本（重置 → 真实 DeepSeek 预置 QA 与智能体会话 → 12 卡片 + 10 章交互录制 → 保存 raw.webm）与报告（warnings=0 / consoleErrors=0；12 章节全部成功） |
+| `e2e/demo-voice-v2.mjs` / `demo-voice-v2-report.json` | 配音与字幕流水线：`--plan` 预生成 TTS 计划 → 暗场检测 12 时间窗 → 逐句装配 → SRT + ASS → 原创轻配乐 → loudnorm 混音母带 → CFR 中间片 → 烧录专业字幕 + 底部渐变 + AAC 封装；报告含窗口统计、62 句时间码、响度与媒体信息 |
+| `e2e/demo-assets-v2.mjs` / `demo-assets-v2-report.json` | 从成片抽帧生成封面与章节速览 |
+| `..`/旧 v1 文件 | `工业AI工作台-功能演示-1080P*.mp4`、旧 SRT/PNG 为更名前历史版本，保留不删，不作主交付 |
+
+**复现命令**（`industrial-workbench/` 下）：`npm run demo:plan:v2` → `npm run demo:video:v2`（约 7 分钟录制，需 `.env.local` DeepSeek 配置；`DEMO_DRY=1 DEMO_SPEED=0.03` 快速走查）→ `npm run demo:voice:v2`（约 15 分钟，含 CFR 归一化与 CRF18 烧录）→ `npm run demo:assets:v2`。TTS 缓存位于 `/tmp/zhanlu/demo-v2/raw`（`edge-tts` 7.4.3，`EDGE_TTS` 可指定路径）。
+
+### 13.3 验收测量与结论
+
+- **规格**：`ffprobe` 确认 H.264 High L4.0 1920×1080 25fps yuv420p（1.66 Mbps）+ AAC LC 48kHz 立体声（191 kbps），时长 426.96s，94.76 MB。
+- **响度**：成片 `loudnorm` **I=-16.25 LUFS / TP=-0.89 dBTP / LRA=8.3 LU**；`volumedetect` mean -20.7 dB / max -1.0 dB（与政务汇报片参考 -16 LUFS 对齐，无削波）。
+- **字幕**：`e2e/demo-voice-v2-report.json` 记录 62 条 SRT/ASS 字幕；ASS 头 `Source Han Sans SC Medium 44px`、底部渐变遮罩 `bottomBand=true`；静帧抽检（t=5s 片头、60s 账号管理、100s 跨系统问答覆盖表、305s AI 对话、420s 片尾）均显示烧录字幕且底带对比明显（片头/片尾 band std≈47–57，确认修复了 VFR 静态段字幕缺失）；旧版内嵌字幕条未再出现。
+- **画面**：抽帧核对 12 个章节卡、新品牌、账号管理、QA 11/11 与工具轨迹、智能体/技能创建、企业系统、综合调度、AI 对话、审批回执、片尾卡，均为当前版本界面；录制 `warnings=0`、`consoleErrors=0`。
+- **附带修复**：① `/api/skills/:id/evaluate` 对新建/导入技能首次评测时 `metrics_json` 序列化 500 已修复（`JSON.stringify`）；② `askAgent` 复用问答引擎时不再写入 `system_qa_runs`（`askSystems` 新增 `persistRun=false`），避免智能体会话污染「跨系统问答历史」；单元测试 32/32 通过。
+- **结论**：演示视频 v2 成片、字幕、封面、章节速览全部产出并验收通过；主文件为 `demo/数智江海·工业工作台-功能演示-1080P.mp4`，旧 v1 保留为历史版本。
+
+---
+
+## 十四、生产化上线改造（2026-12-30）
+
+按生产上线标准完成上一轮全量审核遗留项整改：真实账号密码+服务端会话认证（HttpOnly Cookie/Bearer、登录限流、密码策略、改密/登出/会话撤销，移除免密切换与 `X-User-Id`/`?user=`）；审批职责分离与基于权限矩阵的审批授权；HMAC-SHA256 审计链+数据库/文件锚点（检测篡改、尾部截断、清空）与旧链迁移；种子数据与 11 套模拟系统口径统一及一次性迁移；任务/审批/seed/自愈事务化；`llm_enabled` 接入与敏感场景禁外发；随机安全组卷；启动器进程身份校验/日志轮转/离线重置/生产默认禁用重置接口；E2E 改为独立临时库/随机端口隔离运行器并支持模型未配置 SKIP；前端登录/改密/角色权限与残留竞态问题修复。
+
+验收结果：单元测试 **57/57** 通过（历史阶段）；前端 `tsc --noEmit && vite build` 通过；隔离端到端 `test:admin` 8/0、`test:studio` 8/0、`test:systems` 8/0、`test:chat` 10/0、`test:qa` 6/0、`test:e2e` 29/0（全部 0 Console/Page 错误）；生产 8787 重启后使用部署方配置的初始密码登录、旧默认密码拒绝、权限/审计/CSP 冒烟通过（API 16/16、UI 10/10）；后续按用户要求取消首次登录强制改密提示。详细改造内容、破坏性变更、配置与运维说明见 `docs/数智江海工业工作台-生产化上线改造报告.md`。
+
+---
+
+## 十五、数字孪生厂区与全功能逐项点击验收（2026-12-30）
+
+**初始登录体验**：按用户要求取消首次登录强制修改密码/提示：`must_change_password` 全量置 0、登录接口 `mustChangePassword=false`，登录页/页面不再提示或阻断用户；仍保留右上角「修改密码」与管理员重置密码能力。
+
+**数字孪生厂区模块（新增）**：
+- 后端新增 `server/src/services/twinService.js` 与 `server/src/routes/twin.js`，提供只读接口 `GET /api/twin/overview`、`/layout`、`/devices/:code`、`/trend/:code`、`/alarms`；基于平台 6 台真实设备（台账/13 个测点/报警）、KPI、能耗、隐患，叠加可复现模拟厂区：6 大分区、22 栋建筑、4 条道路、4 条管廊、2 个门岗、17 个物联感知点（共 23 个点位）。
+- 前端新增 `/twin` 页面 `web/src/pages/TwinCampusPage.tsx` 与 `web/src/styles/twin.css`：2.5D SVG 等距厂区大屏、6 项 KPI（在线率 95.7%、未关闭报警 4、OEE/产量、能耗/CO₂、待整改隐患 5、企业系统接入 11 套）、分区筛选、设备搜索、6 个图层开关、缩放/拖拽/重置、刷新/自动刷新/沉浸模式；点击设备点位/列表/报警打开详情抽屉（指标卡、ECharts 趋势与阈值线、关联报警/隐患/工单、健康度），支持指标切换、隐患弹窗定位分区、发起 AI 设备诊断跳转 `/apps/equipment?equipment=…`（自动选中设备）。
+- 单测 `tests/twin.test.mjs` 4 项；端到端 `e2e/twin-acceptance.mjs` **7/0 通过**（0 Console/Page 错误；2026-12-31 升级 3D 建筑建模与沉浸模式旋转/俯仰/滚轮缩放/自动环绕/重置视角）。
+
+**重复冗余模块整合**：
+- 连接与模型移除重复「企业系统」Tab 与配额大卡（改跳转 `/systems`、`/governance`）；设置移除用户明细表与重复 bootstrap 请求（角色概览 + 跳转 `/accounts`、`/governance`）；运营看板场景包/阶段门精简为摘要 + 场景工厂跳转；应用中心移除重复评分标签、AppWorkspace 场景卡去重为上下文+护栏并链接场景工厂；场景工厂支持 `?key=` 并增加「进入应用运行」；知识页数据质量仅展示知识/语义维度（连接器/审计归口）；后端 `/approvals?taskId=` 精确查询、修复 `/tasks/new` 重复请求、清理死导入/重复公开用户视图、种子权限统一引用 `ROLE_PERMISSIONS`；保留 Workbench 快捷入口、Artifacts/TaskDetail、Approvals/TaskDetail、跨系统问答专业模式等互补视图。
+- 单测 `tests/dedupe.test.mjs` 2 项；端到端 `e2e/full-click-acceptance.mjs` **15/0 通过**（逐项点击全部菜单/页面/Tab/开关/弹窗/抽屉/去重入口，0 Console/Page 错误、0 失败请求）。
+
+**最终验证汇总**：单元测试 **87/87** 通过；前端 `tsc --noEmit && vite build` 通过；隔离端到端：`brand-admin` 8/0、`agents-skills` 8/0、`systems` 8/0、`twin` 6/0、`full-click` 15/0、`chat` 10/0、`system-qa` 6/0、`acceptance` 29/0（全部 0 Console/Page 错误）；生产 8787 更新部署并重启后用部署方配置的初始密码登录、不强制改密、数字孪生页面与去重入口核验通过；2026-12-31 孪生厂区升级为精细 3D 建筑建模（高炉/回转窑/煤气柜/冷却塔/变电架构/办公楼等）并支持沉浸模式旋转/俯仰/缩放/自动环绕/重置视角，`twin-acceptance` 7/0、`full-click-acceptance` 15/0、生产 UI 核验 11/11 通过。
+
+---
+
+## 十六、全量复核修复与最终验证（2026-12-31）
+
+- 3 个只读子智能体并行复核（孪生后端/数据迁移、孪生 3D 前端/去重页面、全栈契约与工程一致性）+ 主线程单测/构建/HTTP 异常输入测试/全量端到端/生产验证。
+- 本轮修复 12 类问题，重点包括：审计链启动洗白（P0）与锚点事务一致性/密钥文件 fail-fast；技能/智能体/连接器/模型管理接口按权限校验与侧边栏权限收敛；审批设备编码二次校验失败回滚、设备分析不存在返回 404；生产初始密码强制策略/独立盐/文档脱敏/单测与生产凭据隔离；`/api/dev/reset` 默认 fail-closed + socket 对端校验/保存点；旧库 `must_change_password` 迁移清零；任务/分析/对话异常类型输入不再 500；`/data-quality` 空库与真实检查；种子 V2 迁移保存点及运行期状态/审批溯源保留；孪生 CO 指标状态、台账状态优先、站点报警隔离、能耗与 `kpi_daily` 同源、3D `twinShadow` 滤镜/窗带/檩条/趋势竞态/刷新错误条/SVG 分区点击；应用工作台重复渲染/重复 workspace 请求/旧数据闪现、场景详情竞态/错误/`?key=`、任务详情 quality 可签 8D、知识竞态、设置刷新、bootstrap 双请求、TaskNew 优先级/占位、登录页初始密码提示；启动器 web-port 识别、隔离审计密钥、未配置模型 SKIP、E2E 断言收紧与 README/文档同步。
+- **最终验证**：单元测试 **68/68** 通过；`tsc --noEmit && vite build` 通过；隔离端到端 `brand-admin` 8/0、`agents-skills` 8/0、`systems` 8/0、`twin` 7/0、`full-click` 15/0、`chat` 10/0、`system-qa` 6/0、`acceptance` 29/0（全部 0 Console/Page 错误，full-click 0 失败请求）；生产 8787 更新部署（PID 2300073，备份 `.launcher/backup-20261231-101952-fullverify/`）后 API 冒烟 10/10、无头浏览器 UI 冒烟 11/11 通过。
+- **仍建议关注（非阻塞）**：按用户要求生产初始密码保持部署方指定值，文档/代码已不记录明文，建议首次登录后改为更强随机密码；认证/关键操作审计链建议接入外部 WORM/集中日志；`e2e/demo-video*.mjs` 为历史录制脚本，需按新认证适配后重跑；生产库存在历史演示残留账号 `u_demo_plan` 可按运维流程清理；H-301/V-201 孪生辅助指标为孪生专用模拟指标（不写入 sensors 台账，已在 README 说明）。
+
+---
+
+## 十七、模拟企业系统业务工作台（2026-12-31）
+
+- 需求：11 套模拟企业系统进入后不再是静态数据列表，默认进入可操作业务工作台，提供看板/列表/详情/新建/状态流转/审核/发布/查询/CSV 导出等基础业务功能；原「数据资源浏览」保留切换。
+- 后端：`server/src/services/systemAppService.js` + `routes/systems.js` 新增 `GET /systems/:id/app`、`POST /systems/:id/app/action`；动作白名单与按角色写权限（admin/itot 全量；操作工 → MES；工艺 → MES/PLM/LIMS/SCADA；计划 → MES/ERP/WMS；质量 → QMS/LIMS；设备 → CMMS/SCADA/OPC UA/MQTT；厂长 → 经营相关；TSDB 固定只读）；全部写操作在保存点事务内执行并写平台审计（`system.action.*`），仅修改模拟资源 `mock_resources`，不直接写入/控制真实系统；MQTT 控制命令主题拒绝，OPC UA/SCADA 禁止控制写。
+- 前端：`web/src/pages/SystemBizWorkspace.tsx`（967 行）实现 11 套系统业务工作台；`SystemWorkspacePage.tsx` 默认渲染业务工作台并提供「数据资源浏览 / 进入业务工作台」切换。具体功能见 README「2.3 模拟企业系统业务工作台」与生产化报告第八章。
+- **验证**：
+  - 单测 **87/87 通过**（新增 `tests/system-app.test.mjs` 10 项）。
+  - 前端类型检查 + 构建通过（`✓ built in 18.30s`）。
+  - 隔离端到端：新增 `system-apps-acceptance.mjs`（`npm run test:apps`）**7/0 通过**，0 Console/Page 错误、0 失败请求；`systems-acceptance` **8/0**、`full-click-acceptance` **15/0** 回归通过（完整套件其余脚本未改动的部分此前已全绿）。
+  - 生产 8787 更新部署（备份 `.launcher/backup-20261231-111259-bizapps/`，PID **2430271**，健康检查 ok）：无头浏览器 UI 冒烟 **22/22** 通过、生产 API 冒烟 7/7 通过；无 Console/Page 错误与失败请求。
+  - 说明：旧「受控写草案 → 审批」流程仍保留在数据资源浏览；模拟业务工作台的写操作属于沙箱模拟业务（写入 mock_resources 并审计），与真实生产系统受控写适配器隔离；在生产/演示环境如需重置业务数据，可通过重启种子迁移或在隔离环境验证。
+
+---
+
+## 十八、超级智能体中枢 · 万物皆插件（2026-12-31）
+
+- 目标落地：`/hub` 超级智能体中枢作为统一底座，将 11 套企业系统、12 个工具、技能、智能体、应用、知识、模型统一为插件目录；工作台/顶栏/侧栏均设中枢入口；对话可完成技能创建、智能体生成、应用生成挂载与跨系统任务。
+- 自然语言工作流：说“帮我做一个设备点检应用，能查 CMMS 工单、点检记录、设备台账和备件库存，并挂载到工作台” → 生成应用草稿卡（系统/视图/KPI/护栏）→ 确认挂载 → 自动出现在应用中心、工作台快捷应用、中枢插件目录 → 打开为动态应用（KPI、4 个视图、真实数据、筛选/抽屉/CSV 导出、应用内 AI 助手联动中枢）；“创建一个设备润滑管理技能并上架” → 草稿卡 → 保存并上架；“用它生成智能体” → 预填并自动绑定新技能 → 创建并上线 → 打开发起对话；普通岗位可生成并挂载应用，技能/智能体保存草稿待管理员上架/上线；多意图一句话可生成多张草稿并“全部确认”；说“诊断 M-101 振动升高并生成工单草案” → 场景任务引擎创建任务单并生成交付物/审批草案。
+- 后端：`pluginHubService.js`（插件目录、应用生成器、自定义应用 CRUD/挂载/工作区聚合、hub 草稿、NL 路由、技能绑定、兜底跨系统问答）、`routes/hub.js`、`api.js`（`/apps/generate`、`/apps` 自定义应用 CRUD/挂载/工作区、工作台 quickApps/hubCounts）、`chatService.js`（hub 意图优先路由 + `scenarioKey:'hub'` 场景/问答兜底）；新增 `custom_apps`、`hub_drafts` 表。
+- 前端：`HubPage.tsx`、`HubCards.tsx`、`DynamicCustomApp.tsx`、`AppWorkspacePage.tsx`、`AppsPage.tsx`、`WorkbenchPage.tsx`、`ChatPage.tsx`、`AppLayout.tsx`、`App.tsx`、`system` 业务工作台与全局样式；全链路审计 `app.create/app.mount/app.unmount/app.delete/skill.create/agent.create/hub.draft.confirm/hub.draft.discard`。
+- **验证结果**：单测 **87/87 通过**（新增 `tests/hub.test.mjs` 9 项）；`tsc --noEmit`、`vite build` 通过；新增 `hub-acceptance.mjs` **8/0**（0 Console/Page 错误/0 失败请求）；回归 `full-click` 15/0、`acceptance` 29/0、`chat` 10/0、`systems` 8/0、`system-apps` 7/0、`brand-admin` 8/0；生产更新部署（备份 `.launcher/backup-20261231-115948-hub/`，PID **2546016**，8787 健康检查 ok）后 UI 冒烟 **16/16** 通过；生产已通过对话生成并挂载演示应用 `custom-cmms-01 设备点检应用`，插件目录 69 个插件（11 系统 / 12 工具 / 10 技能 / 9 智能体 / 9 应用 / 11 知识 / 7 模型）。
+- 产品决策：普通岗位（如设备工程师/质量工程师等）可通过自然语言完整生成并挂载只读聚合型 AI 应用；技能/智能体上架上线需 IT/OT 或超级管理员确认，以保持企业技能/智能体目录的质量与权限治理，同时不改变既有直接管理 API 的 403 权限边界。

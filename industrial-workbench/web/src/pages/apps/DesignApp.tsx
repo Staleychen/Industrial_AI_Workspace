@@ -4,13 +4,11 @@ import { Alert, Button, Input, Tag } from 'antd'
 import { message } from '../../utils/feedback'
 import { PlayCircleOutlined } from '@ant-design/icons'
 import { api } from '../../api/client'
-import { useWorkspace } from '../../api/hooks'
 import { Loading } from '../../components/common'
 import TaskCard from '../../components/TaskCard'
 
-export default function DesignApp() {
+export default function DesignApp({ ws, loading = false, reload = () => undefined }: any = {}) {
   const navigate = useNavigate()
-  const { ws, loading, reload } = useWorkspace('design')
   const [query, setQuery] = useState('M-101 主轴承装配与测点布置')
   const [running, setRunning] = useState(false)
 

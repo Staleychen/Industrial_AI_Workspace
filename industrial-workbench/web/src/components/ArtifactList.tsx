@@ -14,7 +14,7 @@ export function downloadJson(a: any) {
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)
-  URL.revokeObjectURL(url)
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 export default function ArtifactList({ artifacts, emptyText = '暂无交付物' }: { artifacts?: any[]; emptyText?: string }) {

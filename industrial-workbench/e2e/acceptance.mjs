@@ -8,10 +8,16 @@ import { fileURLToPath } from 'node:url'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const BASE = process.env.E2E_BASE || 'http://127.0.0.1:5173'
 const API = process.env.E2E_API || 'http://127.0.0.1:8787'
-const CHROME =
-  process.env.CHROME_PATH || '/home/user/.cache/ms-playwright/chromium-1148/chrome-linux/chrome'
+const CHROME = process.env.CHROME_PATH || [
+  '/home/user/.cache/ms-playwright/chromium-1148/chrome-linux/chrome',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+  '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome-stable',
+  '/usr/bin/microsoft-edge'
+].find((p) => fs.existsSync(p)) || (() => { try { return chromium.executablePath() } catch { return '' } })()
+const E2E_PASSWORD = process.env.E2E_PASSWORD || 'Workbench@2026!'
 const SHOTS_DIR = path.join(__dirname, 'screenshots')
-if (fs.existsSync(SHOTS_DIR)) fs.rmSync(SHOTS_DIR, { recursive: true, force: true })
 fs.mkdirSync(SHOTS_DIR, { recursive: true })
 
 const results = []
@@ -68,17 +74,48 @@ async function waitUrl(re, timeout = 15000) {
 }
 
 async function openAs(userId, hash) {
-  await page.goto(`${BASE}/?user=${userId}#${hash}`, { waitUntil: 'domcontentloaded' })
-  await page.evaluate((uid) => localStorage.setItem('wb_user_id', uid), userId)
+  await page.goto(`${BASE.replace(/\/$/, '')}/`, { waitUntil: 'domcontentloaded' })
+  const login = await page.evaluate(async ({ uid, pw }) => {
+    const r = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ userId: uid, password: pw })
+    })
+    return { ok: r.ok, status: r.status, text: await r.text() }
+  }, { uid: userId, pw: E2E_PASSWORD })
+  if (!login.ok) throw new Error(`浏览器登录失败（${userId}）：HTTP ${login.status} ${login.text}`)
+  await page.goto(`${BASE.replace(/\/$/, '')}/#${hash}`, { waitUntil: 'domcontentloaded' })
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.waitForSelector('header.wb-topbar', { timeout: 15000 })
   await page.waitForTimeout(350)
 }
 
+const apiTokenCache = new Map()
+async function apiLogin(userId) {
+  if (apiTokenCache.has(userId)) return apiTokenCache.get(userId)
+  const res = await fetch(`${API}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ userId, password: E2E_PASSWORD })
+  })
+  let data = null
+  try { data = await res.json() } catch { data = null }
+  if (!res.ok) {
+    const err = new Error(`E2E API 登录失败（${userId}）：HTTP ${res.status} ${data?.error || ''}`)
+    err.status = res.status
+    err.data = data
+    throw err
+  }
+  apiTokenCache.set(userId, data.token)
+  return data.token
+}
+
 async function apiFetch(pathname, { method = 'GET', userId = 'u_itot', body } = {}) {
+  const token = await apiLogin(userId)
   const res = await fetch(`${API}/api${pathname}`, {
     method,
-    headers: { 'Content-Type': 'application/json', ...(userId ? { 'X-User-Id': userId } : {}) },
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined
   })
   let data = null
@@ -91,17 +128,21 @@ async function apiFetch(pathname, { method = 'GET', userId = 'u_itot', body } = 
 }
 
 console.log('0) 重置演示数据')
+if (process.env.E2E_ALLOW_RESET !== 'true') {
+  console.error('安全保护：端到端脚本会重置目标数据库。请使用隔离测试实例（临时 WB_DB）并设置 E2E_ALLOW_RESET=true；推荐执行 npm run test:e2e:isolated。')
+  process.exit(2)
+}
 const reset = await apiFetch('/dev/reset', { method: 'POST', userId: 'u_itot' })
 assert(reset.status === 200 && reset.data?.ok, '演示数据重置失败')
 
 // ============ 1. 登录与工作台 ============
-await step('登录页：七类核心用户可选身份进入', async () => {
+await step('登录页：七类核心用户 + 超级管理员账号密码登录', async () => {
   await context.clearCookies()
   await page.goto(BASE, { waitUntil: 'domcontentloaded' })
   await page.evaluate(() => localStorage.clear())
   await page.reload({ waitUntil: 'domcontentloaded' })
-  await waitText('选择岗位身份进入工作台')
-  for (const n of ['王建国', '李文博', '张明远', '陈思雨', '刘志强', '赵国栋', '周启航']) {
+  await waitText('账号登录')
+  for (const n of ['超级管理员', '王建国', '李文博', '张明远', '陈思雨', '刘志强', '赵国栋', '周启航']) {
     assert((await page.getByText(n, { exact: false }).count()) > 0, `缺少用户：${n}`)
   }
   await waitText('三条红线')
@@ -110,7 +151,9 @@ await step('登录页：七类核心用户可选身份进入', async () => {
 })
 
 await step('登录并进入角色工作台（设备工程师 张明远）', async () => {
-  await page.getByText('张明远', { exact: false }).first().click()
+  await page.locator('.wb-card.wb-hover-card.wb-clickable').filter({ hasText: '张明远' }).first().click()
+  await page.locator('input[placeholder="请输入登录密码"]').fill(E2E_PASSWORD)
+  await page.locator('button', { hasText: '登录工作台' }).click()
   await waitText(/你好，张明远/)
   assert(await page.getByText('北极星指标').count(), '缺少北极星指标卡')
   assert(await page.getByText('待办审批').count(), '缺少待办审批')
@@ -139,9 +182,13 @@ await step('任务执行闭环：执行任务 → 生成诊断报告/工单草�
   await waitText('根因假设')
   await waitText(/轴承磨损 \/ 润滑不良/)
   await waitText('人工复核点')
-  assert(await page.getByRole('button', { name: /核对并执行/ }).count(), '缺少审批卡“核对并执行”')
   assert(await page.getByText('待审批').count(), '任务应进入待审批状态')
+  // 职责分离：设备工程师不能自审批，需由厂长/具备审批权限人员复核
+  assert((await page.getByRole('button', { name: /核对并执行/ }).count()) === 0, '申请人不应看到本人的审批执行按钮')
   await shot('04-task-executed')
+  await openAs('u_manager', '/tasks/task-1')
+  await waitText('任务单（五字段组）')
+  assert(await page.getByRole('button', { name: /核对并执行/ }).count(), '审批人缺少审批卡“核对并执行”')
 })
 
 await step('审批受控执行：二次确认 → 写入 CMMS 并返回回执 → 任务闭环', async () => {
@@ -462,14 +509,19 @@ await step('设置：租户/部署模式/平台参数/用户与角色', async ()
   await shot('34-settings')
 })
 
-await step('顶部切换身份：张明远 → 陈思雨（质量工程师），角色化入口随之变化', async () => {
+await step('退出登录并改用陈思雨（质量工程师）重新登录：无免密切换入口，角色化入口随之变化', async () => {
   await openAs('u_equip', '/')
   await waitText(/你好，张明远/)
   await page.locator('header.wb-topbar').getByText('张明远', { exact: true }).click()
-  await page.getByText(/切换为 陈思雨（质量工程师）/).click()
+  await page.getByText('退出登录').click()
+  await waitText('账号登录')
+  assert((await page.getByText(/切换为/).count()) === 0, '不应存在免密切换身份入口')
+  await page.locator('.wb-card.wb-hover-card.wb-clickable').filter({ hasText: '陈思雨' }).first().click()
+  await page.locator('input[placeholder="请输入登录密码"]').fill(E2E_PASSWORD)
+  await page.locator('button', { hasText: '登录工作台' }).click()
   await waitText(/你好，陈思雨/, 10000)
-  await waitText(/质量工程师/)
-  await shot('35-switch-user')
+  assert((await page.locator('header.wb-topbar').innerText()).includes('质量工程师'), '重新登录后角色未更新')
+  await shot('35-relogin-user')
 })
 
 await step('API 回归：审计链有效、运营接口与数据质量接口可用', async () => {

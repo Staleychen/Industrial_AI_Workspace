@@ -4,7 +4,6 @@ import { Alert, Button, Input, Radio, Select, Table, Tabs, Tag } from 'antd'
 import { message } from '../../utils/feedback'
 import { PlayCircleOutlined, SafetyOutlined, SendOutlined } from '@ant-design/icons'
 import { api } from '../../api/client'
-import { useWorkspace } from '../../api/hooks'
 import { Loading, StatCard, StatusTag } from '../../components/common'
 import MarkdownView from '../../components/MarkdownView'
 import CitationList from '../../components/CitationList'
@@ -12,9 +11,8 @@ import ArtifactList from '../../components/ArtifactList'
 
 const QUICK_QUESTIONS = ['进入高炉煤气区域作业有什么要求？', '受限空间作业的正确顺序是什么？', '高炉区域动火作业前必须做什么？', '设备检修时挂牌上锁（LOTO）要求是什么？']
 
-export default function SafetyApp() {
+export default function SafetyApp({ ws, loading = false, reload = () => undefined }: any = {}) {
   const navigate = useNavigate()
-  const { ws, loading, reload } = useWorkspace('safety')
   const [tab, setTab] = useState('qa')
   const [question, setQuestion] = useState('进入高炉煤气区域作业有什么要求？')
   const [asking, setAsking] = useState(false)

@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { rows, uid } from '../db.js'
+import { rows, one, uid } from '../db.js'
 import { getActor, actorFromUser } from './helpers.js'
 import {
   listResource,
@@ -8,9 +8,11 @@ import {
   getSystemCatalog,
   getSystemSeries,
   validateDraftInput,
-  findConnector
+  findConnector,
+  nextCapaNo
 } from '../services/systemHub.js'
 import { createApproval, HttpError } from '../services/approvalService.js'
+import { getSystemApp, executeSystemAction, SystemAppError } from '../services/systemAppService.js'
 import { listDispatchScenarios, runDispatch, getDispatchRuns, getDispatchRun } from '../services/dispatchService.js'
 import { askSystems, getQaStatus, listQaRuns, getQaRun } from '../services/systemQaService.js'
 
@@ -60,6 +62,28 @@ export function systemsRouter(db) {
     res.json(overview)
   })
 
+  // ===== 模拟企业系统业务工作台（沙箱业务功能：看板/新建/状态流转/查询等） =====
+  r.get('/systems/:id/app', (req, res) => {
+    const actor = getActor(req, db)
+    const data = getSystemApp(db, req.params.id, actor)
+    if (!data) return res.status(404).json({ error: '系统不存在' })
+    res.json(data)
+  })
+
+  r.post('/systems/:id/app/action', wrap(async (req, res) => {
+    const actor = getActor(req, db)
+    if (!actor) return res.status(401).json({ error: '请先登录' })
+    const { action, payload = {} } = req.body || {}
+    if (!action || typeof action !== 'string') return res.status(400).json({ error: '缺少业务操作 action' })
+    try {
+      const result = executeSystemAction(db, { systemId: req.params.id, action, payload, actor })
+      res.json({ ok: true, ...result })
+    } catch (e) {
+      if (e instanceof SystemAppError) return res.status(e.status).json({ error: e.message })
+      throw e
+    }
+  }))
+
   r.get('/systems/:id/resources/:resource', (req, res) => {
     const data = listResource(db, canonical(req.params.id), req.params.resource, { q: req.query.q })
     if (!data) return res.status(404).json({ error: '资源不存在' })
@@ -91,8 +115,10 @@ export function systemsRouter(db) {
       const title = String(data.title || '').trim()
       if (!title) return res.status(400).json({ error: '工单标题不能为空' })
       const eqCode = String(data.equipment_code || 'M-101').trim()
+      const eqRow = one(db, 'SELECT id, code FROM equipment WHERE code = ?', eqCode)
+      if (!eqRow) return res.status(400).json({ error: `设备编码不存在：${eqCode}` })
       const parts = Array.isArray(data.parts) ? data.parts : String(data.parts || '').split(/[,，\n]/).map((s) => s.trim()).filter(Boolean)
-      const estimatedHours = Number(data.estimatedHours) || 4
+      const estimatedHours = Math.max(0.5, Math.min(240, Number(data.estimatedHours) || 4))
       input = {
         taskId: null,
         title: `${title}（工单草案下发 CMMS）`,
@@ -100,14 +126,14 @@ export function systemsRouter(db) {
         riskLevel: data.riskLevel || '中',
         approverRole: 'equipment',
         requestedBy: actor.id,
-        idempotencyKey: data.idempotencyKey || `draft-cmms-${uid('k')}`,
+        idempotencyKey: `draft-cmms-${actor.id}-${uid('k')}`,
         actor: actorFromUser(actor),
         preview: {
           system: 'CMMS / EAM', action: '创建维修工单', method: 'POST /api/work-orders',
-          fields: { equipment: eqCode, title, type: data.type || '维修工单', priority: data.priority || '中', estimatedHours, parts, assigneeRole: '设备工程师' }
+          fields: { equipment: eqRow.code, title, type: data.type || '维修工单', priority: data.priority || '中', estimatedHours, parts, assigneeRole: '设备工程师' }
         },
         impact: {
-          equipment: eqCode, plannedDowntimeHours: estimatedHours,
+          equipment: eqRow.code, plannedDowntimeHours: estimatedHours,
           productionImpact: data.productionImpact || '按计划安排停机，生产线短时降负荷',
           safetyImpact: data.safetyNotes || '检修须执行停机挂牌上锁（LOTO）并确认能量隔离',
           reversible: '可作废', risks: ['停机窗口需与生产计划确认', '备件领用需核对库存并登记 ERP/WMS']
@@ -118,11 +144,7 @@ export function systemsRouter(db) {
       const action = String(data.action || '').trim()
       if (!issue) return res.status(400).json({ error: '请填写问题描述（issue）' })
       if (!action) return res.status(400).json({ error: '请填写纠正措施（action）' })
-      let capaNo = String(data.capa_no || '').trim()
-      if (!capaNo) {
-        const existing = rows(db, "SELECT record_key FROM mock_resources WHERE system_code = 'conn_qms' AND resource = 'capas'").map((x) => Number(String(x.record_key).split('-').pop()) || 0)
-        capaNo = `CAPA-2026-${String(Math.max(0, ...existing) + 1).padStart(3, '0')}`
-      }
+      const capaNo = nextCapaNo(db)
       const source = data.source || '综合调度'
       input = {
         taskId: null,
@@ -131,7 +153,7 @@ export function systemsRouter(db) {
         riskLevel: data.riskLevel || '中',
         approverRole: 'quality',
         requestedBy: actor.id,
-        idempotencyKey: data.idempotencyKey || `draft-qms-${uid('k')}`,
+        idempotencyKey: `draft-qms-${actor.id}-${uid('k')}`,
         actor: actorFromUser(actor),
         preview: {
           system: 'QMS', action: '创建纠正措施 CAPA',

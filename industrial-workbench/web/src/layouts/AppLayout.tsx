@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Avatar, Badge, Button, Dropdown, Menu, Select, Tag, Tooltip } from 'antd'
+import { Avatar, Badge, Button, Dropdown, Input, Menu, Modal, Select, Tag, Tooltip } from 'antd'
 import { message } from '../utils/feedback'
 import {
   AppstoreOutlined,
@@ -17,18 +17,21 @@ import {
   MessageOutlined,
   RobotOutlined,
   SettingOutlined,
-  SwapOutlined,
+  LockOutlined,
   LogoutOutlined,
   ThunderboltOutlined,
   ApartmentOutlined,
   DatabaseOutlined,
-  TeamOutlined
+  TeamOutlined,
+  DeploymentUnitOutlined
 } from '@ant-design/icons'
-import { api, setStoredUserId } from '../api/client'
+import { api } from '../api/client'
 import { useAppDispatch, useAppSelector, setUser, setBootstrap } from '../store'
 
 const NAV = [
   { key: '/', label: '工作台', icon: <DashboardOutlined /> },
+  { key: '/hub', label: '超级智能体中枢', icon: <RobotOutlined /> },
+  { key: '/twin', label: '数字孪生厂区', icon: <DeploymentUnitOutlined /> },
   { key: '/chat', label: 'AI 对话', icon: <MessageOutlined /> },
   { key: '/tasks', label: '任务与对话', icon: <ThunderboltOutlined /> },
   { key: '/apps', label: '应用中心', icon: <AppstoreOutlined /> },
@@ -53,18 +56,41 @@ export default function AppLayout() {
   const user = useAppSelector((s) => s.session.user)
   const bootstrap = useAppSelector((s) => s.session.bootstrap)
   const refreshTick = useAppSelector((s) => s.session.refreshTick)
-  const [siteId, setSiteId] = useState('site-1')
-  const [counts, setCounts] = useState<any>(bootstrap?.counts || {})
-  const visibleNav = (NAV as any[]).filter((n) => !n.adminOnly || user?.role === 'admin')
+  const siteId = user?.siteId || 'site-1'
+  const counts = bootstrap?.counts || {}
+  const lastTickRef = useRef(refreshTick)
+  const [pwdOpen, setPwdOpen] = useState(false)
+  const [pwdForm, setPwdForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' })
+  const [changingPwd, setChangingPwd] = useState(false)
+  const NAV_PERMS: Record<string, string[]> = {
+    '/': ['workbench'],
+    '/tasks': ['tasks'],
+    '/apps': ['apps'],
+    '/knowledge': ['knowledge'],
+    '/skills': ['skills'],
+    '/agents': ['agents'],
+    '/connections': ['connections'],
+    '/artifacts': ['artifacts'],
+    '/operations': ['operations'],
+    '/governance': ['governance', 'governance:view'],
+    '/settings': ['settings']
+  }
+  const userPerms: string[] = Array.isArray(user?.permissions) ? user.permissions : []
+  const hasPerm = (p: string) => userPerms.includes('*') || userPerms.includes(p)
+  const visibleNav = (NAV as any[]).filter((n) => {
+    if (n.adminOnly && user?.role !== 'admin') return false
+    const reqs = NAV_PERMS[n.key]
+    return !reqs || reqs.some((r) => hasPerm(r))
+  })
 
   useEffect(() => {
+    if (refreshTick === lastTickRef.current) return
+    lastTickRef.current = refreshTick
     api
       .get('/bootstrap')
-      .then((b) => {
-        setCounts(b.counts || {})
-      })
+      .then((b) => dispatch(setBootstrap(b)))
       .catch(() => undefined)
-  }, [refreshTick, location.pathname])
+  }, [dispatch, refreshTick])
 
   const selectedKey = useMemo(() => {
     const p = location.pathname
@@ -73,21 +99,46 @@ export default function AppLayout() {
     return NAV.some((n) => n.key === seg) ? seg : p.startsWith('/tasks') ? '/tasks' : '/'
   }, [location.pathname])
 
-  const switchUser = async (u: any) => {
-    setStoredUserId(u.id)
-    dispatch(setUser(u))
+  const logout = async () => {
     try {
-      await api.post('/session/switch', { userId: u.id })
-      message.success(`已切换为 ${u.name}（${u.roleName}）`)
+      await api.post('/auth/logout', {})
+    } catch {
+      // ignore network error; clear local session anyway
+    }
+    try {
+      sessionStorage.setItem('wb_logging_out', '1')
+      sessionStorage.removeItem('wb_login_redirect')
     } catch {
       // ignore
     }
+    dispatch(setUser(null))
+    navigate('/login', { replace: true })
   }
 
-  const logout = () => {
-    setStoredUserId('')
-    dispatch(setUser(null))
-    navigate('/login')
+  const submitPassword = async () => {
+    if (!pwdForm.currentPassword || !pwdForm.newPassword) {
+      message.warning('请填写当前密码与新密码')
+      return
+    }
+    if (pwdForm.newPassword !== pwdForm.confirmPassword) {
+      message.warning('两次输入的新密码不一致')
+      return
+    }
+    if (pwdForm.newPassword === pwdForm.currentPassword) {
+      message.warning('新密码不能与当前密码相同')
+      return
+    }
+    setChangingPwd(true)
+    try {
+      await api.post('/auth/change-password', { currentPassword: pwdForm.currentPassword, newPassword: pwdForm.newPassword })
+      message.success('密码已修改，其他设备上的会话已退出')
+      setPwdOpen(false)
+      setPwdForm({ currentPassword: '', newPassword: '', confirmPassword: '' })
+    } catch (e: any) {
+      message.error(e?.message || '修改密码失败')
+    } finally {
+      setChangingPwd(false)
+    }
   }
 
   const userMenuItems: any[] = [
@@ -102,15 +153,15 @@ export default function AppLayout() {
       disabled: true
     },
     { type: 'divider' },
-    ...((bootstrap?.users || []) as any[])
-      .filter((u) => u.id !== user?.id)
-      .map((u) => ({
-        key: u.id,
-        icon: <SwapOutlined />,
-        label: `切换为 ${u.name}（${u.roleName}）`,
-        onClick: () => switchUser(u)
-      })),
-    { type: 'divider' },
+    {
+      key: 'change-password',
+      icon: <LockOutlined />,
+      label: '修改密码',
+      onClick: () => {
+        setPwdForm({ currentPassword: '', newPassword: '', confirmPassword: '' })
+        setPwdOpen(true)
+      }
+    },
     { key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: logout }
   ]
 
@@ -129,15 +180,22 @@ export default function AppLayout() {
           <Tag color="blue" style={{ marginInlineEnd: 0 }}>
             {bootstrap?.tenant?.name || '租户'} · {bootstrap?.tenant?.deploy_mode === 'hybrid' ? '混合边缘部署' : bootstrap?.tenant?.deploy_mode}
           </Tag>
-          <Select
-            size="small"
-            value={siteId}
-            onChange={setSiteId}
-            style={{ width: 150 }}
-            options={(bootstrap?.sites || [])
-              .filter((s: any) => s.type !== '产线')
-              .map((s: any) => ({ label: s.name, value: s.id }))}
-          />
+          <Tooltip title="当前版本按账号所属工厂展示；多工厂切换待接入">
+            <Select
+              size="small"
+              value={siteId}
+              disabled
+              style={{ width: 150 }}
+              options={(bootstrap?.sites || [])
+                .filter((s: any) => s.type !== '产线')
+                .map((s: any) => ({ label: s.name, value: s.id }))}
+            />
+          </Tooltip>
+          <Tooltip title="超级智能体中枢 · 万物皆插件：自然语言创建技能/智能体/应用并挂载、跨系统完成任务">
+            <Button size="small" type="primary" icon={<RobotOutlined />} onClick={() => navigate('/hub')}>
+              中枢
+            </Button>
+          </Tooltip>
           <Tooltip title="像 Codex 一样对话：自动识别场景、创建任务单、执行并给出带证据的结论">
             <Button size="small" type="primary" ghost icon={<MessageOutlined />} onClick={() => navigate('/chat')}>
               AI 对话
@@ -187,6 +245,31 @@ export default function AppLayout() {
           <Outlet />
         </main>
       </div>
+      <Modal
+        open={pwdOpen}
+        onCancel={() => setPwdOpen(false)}
+        onOk={submitPassword}
+        confirmLoading={changingPwd}
+        okText="确认修改"
+        cancelText="取消"
+        title="修改登录密码"
+        destroyOnClose
+      >
+        <div className="wb-stack" style={{ gap: 10 }}>
+          <div>
+            <div className="wb-subtle" style={{ marginBottom: 4 }}>当前密码</div>
+            <Input.Password value={pwdForm.currentPassword} onChange={(e) => setPwdForm((f) => ({ ...f, currentPassword: e.target.value }))} autoComplete="current-password" />
+          </div>
+          <div>
+            <div className="wb-subtle" style={{ marginBottom: 4 }}>新密码（8-128 位，含字母与数字；建议同时包含大小写与特殊字符）</div>
+            <Input.Password value={pwdForm.newPassword} onChange={(e) => setPwdForm((f) => ({ ...f, newPassword: e.target.value }))} autoComplete="new-password" />
+          </div>
+          <div>
+            <div className="wb-subtle" style={{ marginBottom: 4 }}>确认新密码</div>
+            <Input.Password value={pwdForm.confirmPassword} onChange={(e) => setPwdForm((f) => ({ ...f, confirmPassword: e.target.value }))} autoComplete="new-password" />
+          </div>
+        </div>
+      </Modal>
     </div>
   )
 }

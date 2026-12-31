@@ -7,7 +7,15 @@ import { fileURLToPath } from 'node:url'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const BASE = process.env.E2E_BASE || 'http://127.0.0.1:8787'
 const API = process.env.E2E_API || 'http://127.0.0.1:8787'
-const CHROME = process.env.CHROME_PATH || '/home/user/.cache/ms-playwright/chromium-1148/chrome-linux/chrome'
+const CHROME = process.env.CHROME_PATH || [
+  '/home/user/.cache/ms-playwright/chromium-1148/chrome-linux/chrome',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+  '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome-stable',
+  '/usr/bin/microsoft-edge'
+].find((p) => fs.existsSync(p)) || (() => { try { return chromium.executablePath() } catch { return '' } })()
+const E2E_PASSWORD = process.env.E2E_PASSWORD || 'Workbench@2026!'
 const SHOTS_DIR = path.join(__dirname, 'screenshots')
 fs.mkdirSync(SHOTS_DIR, { recursive: true })
 
@@ -70,21 +78,56 @@ async function waitBody(text, timeout = 20000) {
 }
 
 async function openAs(userId, hash) {
-  await page.goto(`${BASE}/?user=${userId}#${hash}`, { waitUntil: 'domcontentloaded' })
-  await page.evaluate((uid) => localStorage.setItem('wb_user_id', uid), userId)
+  await page.goto(`${BASE.replace(/\/$/, '')}/`, { waitUntil: 'domcontentloaded' })
+  const login = await page.evaluate(async ({ uid, pw }) => {
+    const r = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ userId: uid, password: pw })
+    })
+    return { ok: r.ok, status: r.status, text: await r.text() }
+  }, { uid: userId, pw: E2E_PASSWORD })
+  if (!login.ok) throw new Error(`浏览器登录失败（${userId}）：HTTP ${login.status} ${login.text}`)
+  await page.goto(`${BASE.replace(/\/$/, '')}/#${hash}`, { waitUntil: 'domcontentloaded' })
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.waitForSelector('header.wb-topbar', { timeout: 15000 })
   await page.waitForTimeout(350)
 }
 
-async function apiFetch(pathname, { method = 'GET', userId = 'u_equip', body } = {}) {
-  const res = await fetch(`${API}/api${pathname}`, {
-    method,
-    headers: { 'Content-Type': 'application/json', ...(userId ? { 'X-User-Id': userId } : {}) },
-    body: body !== undefined ? JSON.stringify(body) : undefined
+const apiTokenCache = new Map()
+async function apiLogin(userId) {
+  if (apiTokenCache.has(userId)) return apiTokenCache.get(userId)
+  const res = await fetch(`${API}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ userId, password: E2E_PASSWORD })
   })
   let data = null
   try { data = await res.json() } catch { data = null }
+  if (!res.ok) {
+    const err = new Error(`E2E API 登录失败（${userId}）：HTTP ${res.status} ${data?.error || ''}`)
+    err.status = res.status
+    err.data = data
+    throw err
+  }
+  apiTokenCache.set(userId, data.token)
+  return data.token
+}
+
+async function apiFetch(pathname, { method = 'GET', userId = 'u_equip', body } = {}) {
+  const token = await apiLogin(userId)
+  const res = await fetch(`${API}/api${pathname}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined
+  })
+  let data = null
+  try {
+    data = await res.json()
+  } catch {
+    data = null
+  }
   return { status: res.status, data }
 }
 
@@ -94,11 +137,21 @@ function answerCoversAll(answer) {
   assert(/OPC[\s-]?UA/.test(text), '回答未覆盖系统 OPC UA')
 }
 
+if (process.env.E2E_ALLOW_RESET !== 'true') {
+  console.error('安全保护：端到端脚本会重置目标数据库。请使用隔离测试实例（临时 WB_DB）并设置 E2E_ALLOW_RESET=true；推荐执行 npm run test:e2e:isolated。')
+  process.exit(2)
+}
 const reset = await apiFetch('/dev/reset', { method: 'POST', userId: 'u_itot' })
 assert(reset.status === 200, `重置失败：${reset.status}`)
 const status = await apiFetch('/systems/qa/status')
-assert(status.status === 200 && status.data.configured === true, '外部大模型未配置（/api/systems/qa/status 返回未配置）')
-assert(status.data.provider === 'deepseek', `期望 DeepSeek provider，实际 ${status.data.provider}`)
+if (status.status !== 200 || !status.data.configured) {
+  if (process.env.E2E_REQUIRE_LLM === 'true') assert(false, '外部大模型未配置（/api/systems/qa/status 返回未配置）')
+  console.log('SKIP：外部大模型未配置（未设置 LLM_BASE_URL/LLM_MODEL 或 settings.llm_enabled=false），跳过真实模型问答验收。设置 E2E_REQUIRE_LLM=true 可强制失败。')
+  const report = { time: new Date().toISOString(), base: BASE, skipped: true, reason: 'llm_not_configured', passed: 0, failed: 0, results: [] }
+  fs.writeFileSync(path.join(__dirname, 'system-qa-acceptance-report.json'), JSON.stringify(report, null, 2))
+  process.exit(0)
+}
+assert(['deepseek', 'openai-compatible'].includes(status.data.provider), `期望外部模型 provider，实际 ${status.data.provider}`)
 console.log(`▶ 真实 DeepSeek 跨系统 AI 问答验收（模型 ${status.data.model} · ${status.data.systemCount} 套系统 / ${status.data.resourceCount} 类资源 / ${status.data.recordCount} 条记录）`)
 
 let allRun = null

@@ -38,9 +38,13 @@ export default function SkillCreateDrawer({
   const [saving, setSaving] = useState<'draft' | 'publish' | ''>('')
   const [preview, setPreview] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const sessionTokenRef = useRef(0)
 
   useEffect(() => {
+    sessionTokenRef.current += 1
     if (!open) return
+    setSending(false)
+    setSaving('')
     setMessages([{ id: 'greeting', role: 'assistant', content: GREETING, greeting: true }])
     setInput('')
     setDraft(null)
@@ -60,38 +64,43 @@ export default function SkillCreateDrawer({
     setMessages(nextMessages)
     setInput('')
     setSending(true)
+    const token = sessionTokenRef.current
     try {
-      const payloadMessages = nextMessages.filter((m) => !m.greeting).map((m) => ({ role: m.role, content: m.content }))
+      const payloadMessages = nextMessages.filter((m) => !m.greeting && !m.error).map((m) => ({ role: m.role, content: m.content }))
       const res = await api.post('/skills/draft', { messages: payloadMessages, current: draft })
+      if (token !== sessionTokenRef.current) return
       setDraft(res.draft)
       setProviderInfo(`${res.provider === 'local' ? '本地模板' : 'DeepSeek'}${res.usedFallback ? '（模型不可用，已本地生成）' : ''} · ${res.model || '-'}`)
       setMessages((prev) => [...prev, { id: `a-${Date.now()}`, role: 'assistant', content: res.reply || '已更新技能包草稿。' }])
     } catch (e: any) {
+      if (token !== sessionTokenRef.current) return
       setMessages((prev) => [...prev, { id: `a-${Date.now()}`, role: 'assistant', content: `生成草稿失败：${e?.message || e}`, error: true }])
       message.error(e?.message || '生成技能草稿失败')
     } finally {
-      setSending(false)
+      if (token === sessionTokenRef.current) setSending(false)
     }
   }
 
   const setField = (key: string, value: any) => setDraft((d: any) => ({ ...d, [key]: value }))
 
   const save = async (publish: boolean) => {
-    if (!draft) return
+    if (!draft || saving) return
     if (!String(draft.name || '').trim()) {
       message.warning('请先填写技能名称')
       return
     }
+    const token = sessionTokenRef.current
     setSaving(publish ? 'publish' : 'draft')
     try {
       const res = await api.post('/skills', { ...draft, status: publish ? '已上架' : '未上架', source: '对话创建' })
+      if (token !== sessionTokenRef.current) return
       message.success(publish ? `技能「${res.skill.name}」已保存并上架` : `技能「${res.skill.name}」已保存为草稿，可在技能中心点击「上架」`)
       onCreated?.(res.skill)
       onClose()
     } catch (e: any) {
-      message.error(e?.message || '保存技能失败')
+      if (token === sessionTokenRef.current) message.error(e?.message || '保存技能失败')
     } finally {
-      setSaving('')
+      if (token === sessionTokenRef.current) setSaving('')
     }
   }
 
@@ -144,6 +153,7 @@ export default function SkillCreateDrawer({
             placeholder="描述你想要的技能，例如：创建一个设备润滑管理技能，检查油位/油脂牌号/补加周期，输出检查清单与补加建议…"
             disabled={sending}
             onPressEnter={(e) => {
+              if ((e.nativeEvent as any).isComposing || (e.nativeEvent as any).keyCode === 229) return
               if (!e.shiftKey) {
                 e.preventDefault()
                 send()

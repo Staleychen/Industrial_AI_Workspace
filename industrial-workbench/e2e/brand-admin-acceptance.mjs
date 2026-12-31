@@ -7,7 +7,15 @@ import { fileURLToPath } from 'node:url'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const BASE = process.env.E2E_BASE || 'http://127.0.0.1:8787'
 const API = process.env.E2E_API || 'http://127.0.0.1:8787'
-const CHROME = process.env.CHROME_PATH || '/home/user/.cache/ms-playwright/chromium-1148/chrome-linux/chrome'
+const CHROME = process.env.CHROME_PATH || [
+  '/home/user/.cache/ms-playwright/chromium-1148/chrome-linux/chrome',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+  '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome-stable',
+  '/usr/bin/microsoft-edge'
+].find((p) => fs.existsSync(p)) || (() => { try { return chromium.executablePath() } catch { return '' } })()
+const E2E_PASSWORD = process.env.E2E_PASSWORD || 'Workbench@2026!'
 const SHOTS_DIR = path.join(__dirname, 'screenshots')
 fs.mkdirSync(SHOTS_DIR, { recursive: true })
 
@@ -65,24 +73,63 @@ async function waitText(re, timeout = 15000) {
 }
 
 async function openAs(userId, hash) {
-  await page.goto(`${BASE}/?user=${userId}#${hash}`, { waitUntil: 'domcontentloaded' })
-  await page.evaluate((uid) => localStorage.setItem('wb_user_id', uid), userId)
+  await page.goto(`${BASE.replace(/\/$/, '')}/`, { waitUntil: 'domcontentloaded' })
+  const login = await page.evaluate(async ({ uid, pw }) => {
+    const r = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ userId: uid, password: pw })
+    })
+    return { ok: r.ok, status: r.status, text: await r.text() }
+  }, { uid: userId, pw: E2E_PASSWORD })
+  if (!login.ok) throw new Error(`浏览器登录失败（${userId}）：HTTP ${login.status} ${login.text}`)
+  await page.goto(`${BASE.replace(/\/$/, '')}/#${hash}`, { waitUntil: 'domcontentloaded' })
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.waitForSelector('header.wb-topbar', { timeout: 15000 })
   await page.waitForTimeout(350)
 }
 
-async function apiFetch(pathname, { method = 'GET', userId = 'u_admin', body } = {}) {
-  const res = await fetch(`${API}/api${pathname}`, {
-    method,
-    headers: { 'Content-Type': 'application/json', ...(userId ? { 'X-User-Id': userId } : {}) },
-    body: body !== undefined ? JSON.stringify(body) : undefined
+const apiTokenCache = new Map()
+async function apiLogin(userId) {
+  if (apiTokenCache.has(userId)) return apiTokenCache.get(userId)
+  const res = await fetch(`${API}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ userId, password: E2E_PASSWORD })
   })
   let data = null
   try { data = await res.json() } catch { data = null }
+  if (!res.ok) {
+    const err = new Error(`E2E API 登录失败（${userId}）：HTTP ${res.status} ${data?.error || ''}`)
+    err.status = res.status
+    err.data = data
+    throw err
+  }
+  apiTokenCache.set(userId, data.token)
+  return data.token
+}
+
+async function apiFetch(pathname, { method = 'GET', userId = 'u_admin', body } = {}) {
+  const token = await apiLogin(userId)
+  const res = await fetch(`${API}/api${pathname}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined
+  })
+  let data = null
+  try {
+    data = await res.json()
+  } catch {
+    data = null
+  }
   return { status: res.status, data }
 }
 
+if (process.env.E2E_ALLOW_RESET !== 'true') {
+  console.error('安全保护：端到端脚本会重置目标数据库。请使用隔离测试实例（临时 WB_DB）并设置 E2E_ALLOW_RESET=true；推荐执行 npm run test:e2e:isolated。')
+  process.exit(2)
+}
 const reset = await apiFetch('/dev/reset', { method: 'POST', userId: 'u_itot' })
 assert(reset.status === 200, `重置失败：${reset.status}`)
 
@@ -93,13 +140,14 @@ await step('登录页：新品牌名、8 个账号（含超级管理员）与旧
   await page.goto(BASE, { waitUntil: 'domcontentloaded' })
   await page.evaluate(() => localStorage.clear())
   await page.reload({ waitUntil: 'domcontentloaded' })
-  await waitText('选择岗位身份进入工作台')
+  await waitText('账号登录')
   const title = await page.title()
   assert(title.includes(PLATFORM), `页面标题未更新：${title}`)
   const body = await page.locator('body').innerText()
   assert(body.includes(PLATFORM), '登录页未展示新平台名')
   assert(!body.includes('工业 AI 工作台'), '登录页仍出现旧平台名')
-  assert(body.includes('七类核心用户与超级管理员'), '登录页未说明七类核心用户与超级管理员')
+  assert(body.includes('选择账号并输入密码登录'), '登录页未说明账号密码登录')
+  assert(!body.includes('初始密码'), '登录页不应展示初始密码相关提示')
   for (const n of ['超级管理员', '王建国', '李文博', '张明远', '陈思雨', '刘志强', '赵国栋', '周启航']) {
     assert((await page.getByText(n, { exact: false }).count()) > 0, `登录页缺少账号：${n}`)
   }
@@ -113,6 +161,8 @@ await step('登录页：新品牌名、8 个账号（含超级管理员）与旧
 
 await step('登录超级管理员：工作台品牌、账号管理菜单与角色', async () => {
   await page.locator('.wb-card.wb-hover-card.wb-clickable').filter({ hasText: '超级管理员' }).first().click()
+  await page.locator('input[placeholder="请输入登录密码"]').fill(E2E_PASSWORD)
+  await page.locator('button', { hasText: '登录工作台' }).click()
   await page.waitForFunction(() => location.hash === '#/' || location.hash === '', null, { timeout: 10000 })
   await waitText(/你好，超级管理员/)
   const brand = await page.locator('.wb-brand-name').innerText()
@@ -135,6 +185,7 @@ await step('账号管理：列表 8 个账号 + 新增账号（计划/供应链�
   await modal.waitFor({ state: 'visible', timeout: 8000 })
   await modal.locator('input[placeholder^="如 u_planner2"]').fill('u_planner2')
   await modal.locator('input[placeholder="账号显示姓名"]').fill('李计划')
+  await modal.locator('input[placeholder="设置初始登录密码"]').fill(E2E_PASSWORD)
   await modal.locator('.ant-select').first().click()
   await page.locator('.ant-select-item-option').filter({ hasText: '计划 / 供应链' }).click()
   await modal.locator('input[placeholder="如 计划主管"]').fill('高级计划员')
@@ -168,6 +219,9 @@ await step('账号管理：编辑账号（改名 + 角色调整）', async () =>
 })
 
 await step('账号管理：停用后不可登录 → 重新启用后可登录', async () => {
+  // 先以新账号建立 API 会话，验证停用后会话立即失效
+  const pre = await apiFetch('/bootstrap', { userId: 'u_planner2' })
+  assert(pre.status === 200, '启用账号应可建立认证会话')
   let row = page.locator('.ant-table-tbody tr.ant-table-row').filter({ hasText: 'u_planner2' }).first()
   await row.locator('button', { hasText: '停用' }).click()
   await page.locator('.ant-popconfirm-buttons').waitFor({ state: 'visible', timeout: 5000 })
@@ -176,14 +230,17 @@ await step('账号管理：停用后不可登录 → 重新启用后可登录', 
   const disabledList = await apiFetch('/admin/users')
   assert(disabledList.data.users.find((u) => u.id === 'u_planner2').status === '停用', '账号停用状态未保存')
   assert(!(await apiFetch('/bootstrap')).data.users.some((u) => u.id === 'u_planner2'), '停用账号不应出现在登录页')
-  assert((await apiFetch('/session/switch', { method: 'POST', body: { userId: 'u_planner2' } })).status === 403, '停用账号仍可登录')
-  assert((await apiFetch('/admin/users', { userId: 'u_planner2' })).status === 401, '停用账号接口未被拒绝')
+  const loginDisabled = await fetch(`${API}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: 'u_planner2', password: E2E_PASSWORD }) })
+  assert(loginDisabled.status === 403, `停用账号仍可登录（HTTP ${loginDisabled.status}）`)
+  assert((await apiFetch('/admin/users', { userId: 'u_planner2' })).status === 401, '停用账号已有会话未被立即拒绝')
   await shot('ad-05-account-disabled')
 
   row = page.locator('.ant-table-tbody tr.ant-table-row').filter({ hasText: 'u_planner2' }).first()
   await row.locator('button', { hasText: '启用' }).click()
   await page.waitForFunction(() => [...document.querySelectorAll('.ant-table-tbody tr.ant-table-row')].some((r) => r.innerText.includes('u_planner2') && r.innerText.includes('启用中')), null, { timeout: 10000 })
-  assert((await apiFetch('/session/switch', { method: 'POST', body: { userId: 'u_planner2' } })).status === 200, '启用后仍不可登录')
+  apiTokenCache.delete('u_planner2')
+  const loginEnabled = await fetch(`${API}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: 'u_planner2', password: E2E_PASSWORD }) })
+  assert(loginEnabled.status === 200, `启用后仍不可登录（HTTP ${loginEnabled.status}）`)
   await openAs('u_planner2', '/')
   await waitText(/你好，李质量/)
   await shot('ad-06-new-account-workbench')
@@ -248,7 +305,7 @@ if (consoleErrors.length) console.log('consoleErrors:', consoleErrors.slice(0, 8
 if (pageErrors.length) console.log('pageErrors:', pageErrors.slice(0, 8))
 if (failedResponses.length) console.log('failedResponses:', [...new Set(failedResponses)].slice(0, 8))
 // 预期会出现一次 403（停用账号 /session/switch）与一次 401（停用账号接口）的响应；将其从失败响应中剔除后再判定
-const unexpectedFailures = [...new Set(failedResponses)].filter((x) => !/\/api\/(session\/switch|admin\/users)$/.test(x) && !/403|401/.test(x))
+const unexpectedFailures = [...new Set(failedResponses)].filter((x) => !/\/api\/(auth\/login|admin\/users)$/.test(x) && !/403|401/.test(x))
 if (consoleErrors.length || pageErrors.length || unexpectedFailures.length) failed += 1
 
 const report = {
